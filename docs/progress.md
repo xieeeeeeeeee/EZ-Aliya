@@ -10,3 +10,4 @@ Task3 complete：release通用APK构建完成，独立签名v2/v3验证通过，
 审查修复：请求前写用户历史、意外SSE EOF报错、密钥和历史独立读取且历史失败禁写。
 R8规则：仅忽略PDFBox可选JPEG2000解码类，不包含该图片解码功能。
 源码归档不含.private签名资料、API密钥及build目录；实体手机兼容范围见verification.md。
+1.0.2：按用户明确指定改名codex，图标直接复用附件粉色GPT原图，原签名和包名保留；20测试、analyze、release构建、签名及Android12覆盖安装和视觉核验通过。

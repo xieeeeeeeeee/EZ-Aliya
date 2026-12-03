@@ -11,7 +11,7 @@ class QingliaoApp extends StatelessWidget {
   const QingliaoApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: '轻聊',
+    title: 'codex',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF7C3AED)),
@@ -372,7 +372,7 @@ class _ChatPageState extends State<ChatPage> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('轻聊', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text('codex', style: TextStyle(fontWeight: FontWeight.w700)),
             Text(
               current.title,
               maxLines: 1,
@@ -746,7 +746,7 @@ class _ChatPageState extends State<ChatPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
-              user ? '你' : '轻聊',
+              user ? '你' : 'codex',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -1058,8 +1058,8 @@ class _SettingsPageState extends State<SettingsPage> {
               TextButton(
                 onPressed: () => showLicensePage(
                   context: context,
-                  applicationName: '轻聊',
-                  applicationVersion: '1.0.1',
+                  applicationName: 'codex',
+                  applicationVersion: '1.0.2',
                 ),
                 child: const Text('开源许可'),
               ),

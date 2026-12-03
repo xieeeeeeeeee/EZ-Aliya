@@ -110,6 +110,7 @@ class ChatApi {
   final String model;
   final String reasoningEffort;
   final bool webSearch;
+  final void Function(String)? onWebStatus;
   final http.Client client;
   ChatApi(
     String base,
@@ -118,6 +119,7 @@ class ChatApi {
     http.Client? client,
     this.reasoningEffort = '',
     this.webSearch = false,
+    this.onWebStatus,
   }) : base = normalizeEndpoint(base),
        client = client ?? http.Client();
   void close() => client.close();
@@ -146,13 +148,14 @@ class ChatApi {
 
   Stream<String> reply(List<ChatMessage> messages) async* {
     if (webSearch) {
-      yield await searchReply(
+      yield* searchReply(
         client: client,
         base: base,
         headers: headers,
         model: model,
         effort: reasoningEffort,
         messages: messages.map((m) => m.toApi()).toList(),
+        onStatus: onWebStatus,
       );
       return;
     }

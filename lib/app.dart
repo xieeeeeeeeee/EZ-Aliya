@@ -47,6 +47,7 @@ class _ChatPageState extends State<ChatPage> {
   List<String> models = [];
   String reasoningEffort = '';
   bool webSearch = true;
+  String webStatus = '正在连接联网服务…';
   bool ready = false, busy = false, picking = false;
   bool historyLoaded = false;
   String? error;
@@ -207,6 +208,11 @@ class _ChatPageState extends State<ChatPage> {
       model,
       reasoningEffort: reasoningEffort,
       webSearch: webSearch,
+      onWebStatus: (status) {
+        if (mounted && token == generation && webStatus != status) {
+          setState(() => webStatus = status);
+        }
+      },
     );
     activeApi = api;
     try {
@@ -530,7 +536,7 @@ class _ChatPageState extends State<ChatPage> {
                             Expanded(
                               child: Text(
                                 busy && webSearch
-                                    ? '正在联网检索并生成回答…'
+                                    ? webStatus
                                     : '联网搜索 · 可读取公开网页',
                               ),
                             ),
@@ -1110,7 +1116,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'codex',
-                  applicationVersion: '1.0.4',
+                  applicationVersion: '1.0.5',
                 ),
                 child: const Text('开源许可'),
               ),

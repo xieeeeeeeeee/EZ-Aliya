@@ -1,0 +1,33 @@
+# 轻聊 Android
+
+可安装的中文GPT客户端，支持流式聊天、停止/重新生成/复制、本地多会话、图片和文件问答、系统浅深色。
+
+## 安装和首次使用
+1. 把 qingliao-1.0.0.apk 发送到安卓手机，打开文件安装（Android 8或更高）。按手机提示允许当前文件管理器安装此应用。
+2. 打开“轻聊”，点右上角设置。
+3. API地址已填 https://www.yoyoapi.top/v1 ，模型默认 gpt-6.2-sol。
+4. 粘贴自己的API密钥，点“测试连接并获取模型”，然后“保存设置”。安装包不包含密钥。
+5. 在输入框左侧点加号选择附件，再输入问题发送。
+
+## 文件
+支持PNG/JPEG/WebP等可由Android解码的图片、PDF文字、Word .docx、TXT/MD/CSV/JSON以及常见代码文本。
+每条消息最多4个文件，每个最多20MB，单文档最多60000字符。PDF最多200页。扫描PDF需先OCR，也可上传页面截图。旧.doc需另存为.docx。
+文档在手机上提取文字后发送；图片压缩成JPEG后发送。文件会随该会话后续问题继续作为上下文；图片需所选模型支持视觉。服务方可能另有上下文/额度限制。
+
+## 本地数据
+密钥用Android Keystore AES-GCM加密；配置和聊天记录保存在应用私有目录，不自动云备份。卸载会删除本地记录，侧栏可删除单个会话。消息与附件仅发送给所配置的API。
+
+## 开发
+项目独立目录，Flutter 3.44.0 / Dart3.12；Android compile/target36、min26；JDK21；Gradle8.13、AGP8.13.2、Kotlin2.2.20。
+```
+flutter pub get
+flutter test
+flutter analyze
+flutter build apk --release
+```
+Flutter构建产物默认使用开发签名；交付APK另用项目独立私钥签名。在Windows执行 ./sign-apk.ps1 -AndroidSdk <SDK目录> -JavaHome <JDK目录>，输出dist/qingliao-1.0.0.apk。
+独立签名私钥和随机密码仅存在原项目 .private 目录，未放入源码包。请备份该目录以便未来覆盖升级；源代码可以不带这些文件重建，但会使用新签名。
+
+验证记录见 docs/verification.md。无实体手机验证，已在Android12模拟器安装并验证文件读取和历史恢复。
+
+PDF提取使用Apache-2.0许可的PDFBox-Android（https://github.com/TomRoush/PdfBox-Android），其他Flutter包许可证可在设置“开源许可”查看。

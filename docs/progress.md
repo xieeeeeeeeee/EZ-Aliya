@@ -1,0 +1,11 @@
+# 执行记录
+用户已同意，独立新仓库 codex/qingliao-android 原地执行。
+接口 /models 和 /chat/completions 已真实验证。
+预检 Task2 使用Task1接口，无冲突。
+决定：全新项目使用独立仓库，不从用户主目录仓库建立worktree。
+Task1 complete：API测试通过，真实API模型/聊天/SSE/图片识别已验证。
+Task2 complete：中文界面、原生4类附件、Keystore及原子写历史完成；11项测试通过，analyze无问题。
+Task3 complete：release通用APK构建完成，独立签名v2/v3验证通过，Android12模拟器安装运行、4类附件、401提示、重启恢复均验证。
+审查修复：请求前写用户历史、意外SSE EOF报错、密钥和历史独立读取且历史失败禁写。
+R8规则：仅忽略PDFBox可选JPEG2000解码类，不包含该图片解码功能。
+源码归档不含.private签名资料、API密钥及build目录；实体手机兼容范围见verification.md。

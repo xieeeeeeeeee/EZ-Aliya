@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'chat_core.dart';
 
 class NativeServices {
+  static Future<void> openUrl(String url) =>
+      channel.invokeMethod('openUrl', url);
   static const channel = MethodChannel('qingliao/native');
   static Future<String> readKey() async {
     try {

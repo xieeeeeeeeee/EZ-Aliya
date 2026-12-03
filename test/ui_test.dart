@@ -23,6 +23,23 @@ void main() {
     expect(find.text('API 密钥'), findsOneWidget);
     expect(find.text('保存设置'), findsOneWidget);
   });
+  testWidgets('web switch defaults on and persists off across restart', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(
+      (await SharedPreferences.getInstance()).getBool('web_search'),
+      isFalse,
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+  });
   testWidgets('reasoning strength selection persists and restores', (
     tester,
   ) async {
@@ -46,6 +63,26 @@ void main() {
     await tester.pumpWidget(const QingliaoApp());
     await tester.pumpAndSettle();
     expect(find.text('思考：极高'), findsOneWidget);
+  });
+  testWidgets('source links open through native browser channel', (
+    tester,
+  ) async {
+    String? opened;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('qingliao/native'), (
+          call,
+        ) async {
+          if (call.method == 'readHistory') {
+            return '[{"id":"links","title":"搜索","messages":[{"role":"assistant","text":"来源：[OpenAI](https://openai.com/)","attachments":[]}]}]';
+          }
+          if (call.method == 'openUrl') opened = call.arguments as String;
+          return '';
+        });
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('来源：OpenAI', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(opened, 'https://openai.com/');
   });
   testWidgets('vault failure still restores existing history', (tester) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

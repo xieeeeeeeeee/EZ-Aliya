@@ -6,6 +6,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_core.dart';
 import 'platform_services.dart';
+import 'web_search.dart';
 
 class QingliaoApp extends StatelessWidget {
   const QingliaoApp({super.key});
@@ -45,6 +46,7 @@ class _ChatPageState extends State<ChatPage> {
       model = 'gpt-6.2-sol';
   List<String> models = [];
   String reasoningEffort = '';
+  bool webSearch = true;
   bool ready = false, busy = false, picking = false;
   bool historyLoaded = false;
   String? error;
@@ -62,6 +64,7 @@ class _ChatPageState extends State<ChatPage> {
       final prefs = await SharedPreferences.getInstance();
       endpoint = prefs.getString('endpoint') ?? endpoint;
       model = prefs.getString('model') ?? model;
+      webSearch = prefs.getBool('web_search') ?? true;
       final savedEffort = prefs.getString('reasoning_effort') ?? '';
       reasoningEffort = reasoningEfforts.containsKey(savedEffort)
           ? savedEffort
@@ -203,6 +206,7 @@ class _ChatPageState extends State<ChatPage> {
       apiKey,
       model,
       reasoningEffort: reasoningEffort,
+      webSearch: webSearch,
     );
     activeApi = api;
     try {
@@ -519,6 +523,43 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                         ),
                       ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                busy && webSearch
+                                    ? '正在联网检索并生成回答…'
+                                    : '联网搜索 · 可读取公开网页',
+                              ),
+                            ),
+                            Semantics(
+                              label: '联网搜索',
+                              child: Switch(
+                                value: webSearch,
+                                onChanged: busy
+                                    ? null
+                                    : (value) async {
+                                        setState(() => webSearch = value);
+                                        try {
+                                          final prefs =
+                                              await SharedPreferences.getInstance();
+                                          if (!await prefs.setBool(
+                                            'web_search',
+                                            value,
+                                          )) {
+                                            throw Exception();
+                                          }
+                                        } catch (_) {
+                                          notice('联网开关已切换，但保存失败。');
+                                        }
+                                      },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       Expanded(
                         child: current.messages.isEmpty
                             ? emptyState(colors)
@@ -807,7 +848,17 @@ class _ChatPageState extends State<ChatPage> {
                   MarkdownBody(
                     data: message.text,
                     selectable: true,
-                    onTapLink: (_, _, _) => notice('链接可通过复制回复后打开。'),
+                    onTapLink: (_, href, _) async {
+                      if (href == null || !isWebLink(href)) {
+                        notice('仅支持网页链接。');
+                        return;
+                      }
+                      try {
+                        await NativeServices.openUrl(href);
+                      } catch (_) {
+                        notice('无法打开链接，请检查是否安装浏览器。');
+                      }
+                    },
                     imageBuilder: (_, _, _) => const Text('[远程图片已省略]'),
                   ),
               ],
@@ -1059,7 +1110,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'codex',
-                  applicationVersion: '1.0.3',
+                  applicationVersion: '1.0.4',
                 ),
                 child: const Text('开源许可'),
               ),

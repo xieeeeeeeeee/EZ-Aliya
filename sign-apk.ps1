@@ -1,7 +1,7 @@
 param(
     [string]$AndroidSdk = 'E:/anzhuo_sdk',
     [string]$JavaHome = 'E:/anzhuo/jbr',
-    [string]$Version = '1.0.3'
+    [string]$Version = '1.0.4'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot

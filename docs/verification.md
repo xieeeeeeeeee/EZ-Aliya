@@ -33,3 +33,13 @@
 - Flutter全量20测试通过，analyze无问题；最终白底release构建成功，原签名v2/v3验证通过。
 - Android12模拟器从1.0.2覆盖安装到1.0.3/code4成功，系统应用信息页视觉核验白底粉色GPT及codex名称，见codex-icon-white.png。
 - 联网情况检查：客户端当前只调用chat/completions和models，没有网页读取或搜索工具调用。服务公开页面未给出可验证的搜索能力说明；未断言该中转服务支持内置搜索。本版不增加联网搜索功能。
+
+## 1.0.4 联网搜索和网页读取
+- 接入现有API的Responses/web_search。联网默认开启并持久化；关闭仍走原chat/completions流式路径。
+- 强制执行联网工具；未完成、未调用工具、HTTP失败等明确错误。联网回答等待完成后显示，可停止。图片、文档、历史、reasoning_effort按Responses格式保留。
+- url_citation来源显示可点击HTTP(S)链接，原生ACTION_VIEW打开；拒绝其他协议和含用户信息的链接。
+- 实际ChatApi代码对用户配置接口的gpt-6.2-sol/low探测均HTTP200/completed：搜索OpenAI官网返回action=search；读取https://example.com/返回action=open_page及页面标题/内容。两者带来源链接。测试密钥仅通过临时进程环境使用，未写入源码或APK。
+- 26项测试通过、analyze无问题、release构建成功，原签名v2/v3验证通过。
+- Android12从1.0.3覆盖安装到1.0.4/code5成功，主界面联网开关默认开启、极高思考设置保留，截图codex-web.png。
+- 边界：没有实体手机验证。需要模型和中转支持工具；登录/付费/验证码页面受服务端抓取能力限制。联网当前为完成后整体显示，普通聊天仍流式。
+- 独立只读代码审查未发现实质性问题；Android实际关闭联网后强制停止/重启，开关保持关闭，验证后恢复开启。

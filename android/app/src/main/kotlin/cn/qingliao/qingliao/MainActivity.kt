@@ -36,6 +36,15 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qingliao/native").setMethodCallHandler { call, result ->
+            if (call.method == "openUrl") {
+                try {
+                    val uri = Uri.parse(call.arguments as String)
+                    require((uri.scheme == "https" || uri.scheme == "http") && !uri.host.isNullOrEmpty() && uri.userInfo == null)
+                    startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                    result.success(null)
+                } catch (_: Exception) { result.error("browser", "无法打开链接，请检查是否安装浏览器", null) }
+                return@setMethodCallHandler
+            }
             if (call.method == "pickFile") {
                 if (picker != null) { result.error("busy", "文件选择器正在使用", null); return@setMethodCallHandler }
                 picker = result

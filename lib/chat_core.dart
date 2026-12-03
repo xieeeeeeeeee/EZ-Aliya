@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'web_search.dart';
 
 const reasoningEfforts = <String, String>{
   '': '默认',
@@ -108,6 +109,7 @@ class ChatApi {
   final String key;
   final String model;
   final String reasoningEffort;
+  final bool webSearch;
   final http.Client client;
   ChatApi(
     String base,
@@ -115,6 +117,7 @@ class ChatApi {
     this.model, {
     http.Client? client,
     this.reasoningEffort = '',
+    this.webSearch = false,
   }) : base = normalizeEndpoint(base),
        client = client ?? http.Client();
   void close() => client.close();
@@ -142,6 +145,17 @@ class ChatApi {
   }
 
   Stream<String> reply(List<ChatMessage> messages) async* {
+    if (webSearch) {
+      yield await searchReply(
+        client: client,
+        base: base,
+        headers: headers,
+        model: model,
+        effort: reasoningEffort,
+        messages: messages.map((m) => m.toApi()).toList(),
+      );
+      return;
+    }
     final request = http.Request('POST', Uri.parse('$base/chat/completions'))
       ..headers.addAll(headers)
       ..body = jsonEncode({

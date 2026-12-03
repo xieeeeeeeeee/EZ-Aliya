@@ -1,5 +1,13 @@
 # 验证记录
 
+## 1.0.1 思考强度修复
+- 原因：1.0.0未包含reasoning_effort请求参数或选择器。
+- 提供默认/none/minimal/low/medium/high/xhigh/max；发送与重新生成均生效、重启保留。默认不传参数。连接等待180秒、流空闲300秒以适应较长思考。
+- 全量20项测试通过，flutter analyze无问题；release构建成功。新增测试覆盖7个参数值、默认省略、xhigh选择持久化及恢复。
+- 真实接口gpt-6.2-sol：low/high/xhigh/max均HTTP200；ultra返回400，列出合法值none/minimal/low/medium/high/xhigh/max。HTTP200不能独立证明上游内部计算强度。
+- 沿用原签名SHA256 f23f6ffe434b46ef98d473a2248f1381b6317d4afc5800e22ee25fe3bc38c920，Android12覆盖安装成功、版本1.0.1/code2；选择极高后强制退出重启显示思考：极高。
+- 独立只读审查未发现实质性问题。
+
 日期：2026-12-03。
 
 - Flutter 全量测试：11 项通过（SSE UTF-8任意分片、截断EOF、HTTP鉴权错误隐藏密钥、附件持久化及多轮内容、非流式响应、空回复、HTTPS；首屏/设置、密钥读取失败仍恢复历史、小屏、横屏深色大字号）。

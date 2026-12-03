@@ -3,11 +3,15 @@
 可安装的中文GPT客户端，支持流式聊天、停止/重新生成/复制、本地多会话、图片和文件问答、系统浅深色。
 
 ## 安装和首次使用
-1. 把 qingliao-1.0.0.apk 发送到安卓手机，打开文件安装（Android 8或更高）。按手机提示允许当前文件管理器安装此应用。
+1. 把 qingliao-1.0.1.apk 发送到安卓手机，打开文件安装（Android 8或更高）。按手机提示允许当前文件管理器安装此应用。已安装1.0.0可直接覆盖升级，无需卸载。
 2. 打开“轻聊”，点右上角设置。
 3. API地址已填 https://www.yoyoapi.top/v1 ，模型默认 gpt-6.2-sol。
 4. 粘贴自己的API密钥，点“测试连接并获取模型”，然后“保存设置”。安装包不包含密钥。
 5. 在输入框左侧点加号选择附件，再输入问题发送。
+
+## 思考强度
+聊天页点模型栏下方的“思考：默认”可选择默认、关闭（none）、最少（minimal）、轻度（low）、中等（medium）、高（high）、极高（xhigh）、极限（max）。自动保存，下次发送或重新生成生效。
+默认不发送 reasoning_effort，其他档位按原值传给API；支持情况由服务方和模型决定。当前接口实测low/high/xhigh/max成功，ultra明确被拒绝，因此不提供。高强度可能增加等待时间和用量。
 
 ## 文件
 支持PNG/JPEG/WebP等可由Android解码的图片、PDF文字、Word .docx、TXT/MD/CSV/JSON以及常见代码文本。
@@ -25,7 +29,7 @@ flutter test
 flutter analyze
 flutter build apk --release
 ```
-Flutter构建产物默认使用开发签名；交付APK另用项目独立私钥签名。在Windows执行 ./sign-apk.ps1 -AndroidSdk <SDK目录> -JavaHome <JDK目录>，输出dist/qingliao-1.0.0.apk。
+Flutter构建产物默认使用开发签名；交付APK另用项目独立私钥签名。在Windows执行 ./sign-apk.ps1 -AndroidSdk <SDK目录> -JavaHome <JDK目录>，输出dist/qingliao-1.0.1.apk。
 独立签名私钥和随机密码仅存在原项目 .private 目录，未放入源码包。请备份该目录以便未来覆盖升级；源代码可以不带这些文件重建，但会使用新签名。
 
 验证记录见 docs/verification.md。无实体手机验证，已在Android12模拟器安装并验证文件读取和历史恢复。

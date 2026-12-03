@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +22,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('API 密钥'), findsOneWidget);
     expect(find.text('保存设置'), findsOneWidget);
+  });
+  testWidgets('reasoning strength selection persists and restores', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('调整思考强度'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('极高（xhigh）'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('极高（xhigh）'));
+    await tester.pumpAndSettle();
+    expect(find.text('思考：极高'), findsOneWidget);
+    expect(
+      (await SharedPreferences.getInstance()).getString('reasoning_effort'),
+      'xhigh',
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    expect(find.text('思考：极高'), findsOneWidget);
   });
   testWidgets('vault failure still restores existing history', (tester) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

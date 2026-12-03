@@ -5,6 +5,50 @@ import 'package:http/testing.dart';
 import 'package:qingliao/chat_core.dart';
 
 void main() {
+  for (final effort in [
+    'none',
+    'minimal',
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+    'max',
+  ]) {
+    test('selected effort $effort is sent to the provider', () async {
+      final api = ChatApi(
+        'https://example.com/v1',
+        'x',
+        'test',
+        reasoningEffort: effort,
+        client: MockClient((request) async {
+          expect(jsonDecode(request.body)['reasoning_effort'], effort);
+          return http.Response(
+            'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n',
+            200,
+          );
+        }),
+      );
+      expect(await api.reply([ChatMessage.user('hi')]).join(), 'OK');
+    });
+  }
+  test('default effort leaves provider default intact', () async {
+    final api = ChatApi(
+      'https://example.com/v1',
+      'x',
+      'test',
+      client: MockClient((request) async {
+        expect(
+          jsonDecode(request.body).containsKey('reasoning_effort'),
+          isFalse,
+        );
+        return http.Response(
+          'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n',
+          200,
+        );
+      }),
+    );
+    expect(await api.reply([ChatMessage.user('hi')]).join(), 'OK');
+  });
   test('truncated SSE is not accepted as a completed answer', () async {
     final api = ChatApi(
       'https://example.com/v1',

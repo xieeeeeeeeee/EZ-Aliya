@@ -1,4 +1,5 @@
 # 执行记录
+1.0.1：修复思考强度缺失。增加默认/none/minimal/low/medium/high/xhigh/max；真实参数、持久化、聊天页入口和较长超时。20测试通过，静态检查无问题，真实API及Android12覆盖升级和xhigh恢复通过。
 用户已同意，独立新仓库 codex/qingliao-android 原地执行。
 接口 /models 和 /chat/completions 已真实验证。
 预检 Task2 使用Task1接口，无冲突。

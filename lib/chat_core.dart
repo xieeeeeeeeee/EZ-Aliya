@@ -2,6 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
+const reasoningEfforts = <String, String>{
+  '': '默认',
+  'none': '关闭',
+  'minimal': '最少',
+  'low': '轻度',
+  'medium': '中等',
+  'high': '高',
+  'xhigh': '极高',
+  'max': '极限',
+};
+
 String normalizeEndpoint(String input) {
   final value = input.trim().replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.tryParse(value);
@@ -96,10 +107,16 @@ class ChatApi {
   final String base;
   final String key;
   final String model;
+  final String reasoningEffort;
   final http.Client client;
-  ChatApi(String base, this.key, this.model, {http.Client? client})
-    : base = normalizeEndpoint(base),
-      client = client ?? http.Client();
+  ChatApi(
+    String base,
+    this.key,
+    this.model, {
+    http.Client? client,
+    this.reasoningEffort = '',
+  }) : base = normalizeEndpoint(base),
+       client = client ?? http.Client();
   void close() => client.close();
   Map<String, String> get headers => {
     'Authorization': 'Bearer $key',
@@ -108,7 +125,9 @@ class ChatApi {
   Exception statusError(int status) => Exception(switch (status) {
     401 || 403 => '密钥无效或没有该模型的使用权限（$status）。请检查设置。',
     429 => '请求过多或额度不足（429），请稍后重试或检查余额。',
-    400 || 413 || 422 => '接口拒绝了请求（$status）。请检查模型是否支持图片，或减少文件和对话长度。',
+    400 ||
+    413 ||
+    422 => '接口拒绝了请求（$status）。请检查模型是否支持所选思考强度和图片，或减少文件和对话长度；可把思考强度切回默认重试。',
     404 => '找不到接口或模型（404），请检查 API 地址和模型名称。',
     _ => '服务暂时不可用（HTTP $status），请稍后重试。',
   });
@@ -128,6 +147,7 @@ class ChatApi {
       ..body = jsonEncode({
         'model': model,
         'stream': true,
+        if (reasoningEffort.isNotEmpty) 'reasoning_effort': reasoningEffort,
         'messages': [
           {
             'role': 'system',
@@ -138,12 +158,12 @@ class ChatApi {
       });
     final response = await client
         .send(request)
-        .timeout(const Duration(seconds: 60));
+        .timeout(const Duration(seconds: 180));
     if (response.statusCode != 200) throw statusError(response.statusCode);
     var received = false;
     var completed = false;
     final lines = response.stream
-        .timeout(const Duration(seconds: 90))
+        .timeout(const Duration(seconds: 300))
         .transform(utf8.decoder)
         .transform(const LineSplitter());
     final jsonBuffer = StringBuffer();

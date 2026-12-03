@@ -1,6 +1,7 @@
 param(
     [string]$AndroidSdk = 'E:/anzhuo_sdk',
-    [string]$JavaHome = 'E:/anzhuo/jbr'
+    [string]$JavaHome = 'E:/anzhuo/jbr',
+    [string]$Version = '1.0.1'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
@@ -23,9 +24,9 @@ try {
     $env:JAVA_HOME = $JavaHome
     $dist = Join-Path $projectRoot 'dist'
     New-Item -ItemType Directory -Path $dist -Force | Out-Null
-    & (Join-Path $tools.FullName 'apksigner.bat') sign --ks $keystore --ks-key-alias qingliao --ks-pass env:QINGLIAO_SIGN_PASSWORD --out (Join-Path $dist 'qingliao-1.0.0.apk') (Join-Path $projectRoot 'build/app/outputs/flutter-apk/app-release.apk')
+    & (Join-Path $tools.FullName 'apksigner.bat') sign --ks $keystore --ks-key-alias qingliao --ks-pass env:QINGLIAO_SIGN_PASSWORD --out (Join-Path $dist "qingliao-$Version.apk") (Join-Path $projectRoot 'build/app/outputs/flutter-apk/app-release.apk')
     if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
-    & (Join-Path $tools.FullName 'apksigner.bat') verify --verbose --print-certs (Join-Path $dist 'qingliao-1.0.0.apk')
+    & (Join-Path $tools.FullName 'apksigner.bat') verify --verbose --print-certs (Join-Path $dist "qingliao-$Version.apk")
     if ($LASTEXITCODE -ne 0) { throw 'Signature verification failed' }
 } finally {
     Remove-Item Env:QINGLIAO_SIGN_PASSWORD -ErrorAction SilentlyContinue

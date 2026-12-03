@@ -44,6 +44,7 @@ class _ChatPageState extends State<ChatPage> {
       apiKey = '',
       model = 'gpt-6.2-sol';
   List<String> models = [];
+  String reasoningEffort = '';
   bool ready = false, busy = false, picking = false;
   bool historyLoaded = false;
   String? error;
@@ -61,6 +62,10 @@ class _ChatPageState extends State<ChatPage> {
       final prefs = await SharedPreferences.getInstance();
       endpoint = prefs.getString('endpoint') ?? endpoint;
       model = prefs.getString('model') ?? model;
+      final savedEffort = prefs.getString('reasoning_effort') ?? '';
+      reasoningEffort = reasoningEfforts.containsKey(savedEffort)
+          ? savedEffort
+          : '';
     } catch (_) {
       error = '配置读取失败，请检查设置。';
     }
@@ -193,7 +198,12 @@ class _ChatPageState extends State<ChatPage> {
       error = null;
     });
     bottom();
-    final api = ChatApi(endpoint, apiKey, model);
+    final api = ChatApi(
+      endpoint,
+      apiKey,
+      model,
+      reasoningEffort: reasoningEffort,
+    );
     activeApi = api;
     try {
       await for (final chunk in api.reply(contextMessages)) {
@@ -237,6 +247,48 @@ class _ChatPageState extends State<ChatPage> {
         model = result.model;
         models = result.models;
       });
+    }
+  }
+
+  Future<void> chooseReasoningEffort() async {
+    if (busy) return;
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(
+              title: Text('思考强度'),
+              subtitle: Text('较高强度可能增加等待时间和用量。可用档位由模型决定，切换后从下一次请求生效。'),
+            ),
+            ...reasoningEfforts.entries.map(
+              (entry) => ListTile(
+                title: Text(
+                  entry.key.isEmpty
+                      ? '默认（由模型决定）'
+                      : '${entry.value}（${entry.key}）',
+                ),
+                trailing: reasoningEffort == entry.key
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(context, entry.key),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() => reasoningEffort = selected);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('reasoning_effort', selected)) {
+        throw Exception('save');
+      }
+    } catch (_) {
+      notice('思考强度已切换，但未能保存；重启后可能恢复默认。');
     }
   }
 
@@ -447,6 +499,22 @@ class _ChatPageState extends State<ChatPage> {
                                 ),
                                 const Icon(Icons.expand_more),
                               ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Tooltip(
+                            message: '调整思考强度',
+                            child: TextButton.icon(
+                              onPressed: busy ? null : chooseReasoningEffort,
+                              icon: const Icon(Icons.psychology_outlined),
+                              label: Text(
+                                '思考：${reasoningEfforts[reasoningEffort]}',
+                              ),
                             ),
                           ),
                         ),
@@ -991,7 +1059,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: '轻聊',
-                  applicationVersion: '1.0.0',
+                  applicationVersion: '1.0.1',
                 ),
                 child: const Text('开源许可'),
               ),

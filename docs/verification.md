@@ -26,3 +26,10 @@
 - 原图分辨率较低，放大后略模糊，未重新绘制。
 - 全量20项测试通过，flutter analyze无问题，release构建成功，原签名v2/v3验证通过。
 - Android12模拟器覆盖安装成功，系统应用信息页已视觉核验codex名称和粉色图标。原包名与签名保留以支持直接升级。
+
+## 1.0.3 高清粉色 GPT 图标
+- 用户澄清附件只是参考；替换掉40x39截图，使用清晰的GPT结形矢量路径，粉色#F48FB1、白底#FFFFFF。名称保持codex。
+- 自适应前景为Android VectorDrawable；旧式启动图标按48/72/96/144/192px分别渲染。原始SVG、来源和Windows重建脚本位于assets/icons和tools。
+- Flutter全量20测试通过，analyze无问题；最终白底release构建成功，原签名v2/v3验证通过。
+- Android12模拟器从1.0.2覆盖安装到1.0.3/code4成功，系统应用信息页视觉核验白底粉色GPT及codex名称，见codex-icon-white.png。
+- 联网情况检查：客户端当前只调用chat/completions和models，没有网页读取或搜索工具调用。服务公开页面未给出可验证的搜索能力说明；未断言该中转服务支持内置搜索。本版不增加联网搜索功能。

@@ -3,7 +3,7 @@
 可安装的中文GPT客户端，支持流式聊天、停止/重新生成/复制、本地多会话、图片和文件问答、系统浅深色。
 
 ## 安装和首次使用
-1. 把 qingliao-1.0.2.apk 发送到安卓手机，打开文件安装（Android 8或更高）。按手机提示允许当前文件管理器安装此应用。已安装1.0.0可直接覆盖升级，无需卸载。
+1. 把 qingliao-1.0.3.apk 发送到安卓手机，打开文件安装（Android 8或更高）。按手机提示允许当前文件管理器安装此应用。已安装1.0.0可直接覆盖升级，无需卸载。
 2. 打开“codex”，点右上角设置。
 3. API地址已填 https://www.yoyoapi.top/v1 ，模型默认 gpt-6.2-sol。
 4. 粘贴自己的API密钥，点“测试连接并获取模型”，然后“保存设置”。安装包不包含密钥。
@@ -29,9 +29,12 @@ flutter test
 flutter analyze
 flutter build apk --release
 ```
-Flutter构建产物默认使用开发签名；交付APK另用项目独立私钥签名。在Windows执行 ./sign-apk.ps1 -AndroidSdk <SDK目录> -JavaHome <JDK目录>，输出dist/qingliao-1.0.2.apk。
+Flutter构建产物默认使用开发签名；交付APK另用项目独立私钥签名。在Windows执行 ./sign-apk.ps1 -AndroidSdk <SDK目录> -JavaHome <JDK目录>，输出dist/qingliao-1.0.3.apk。
 独立签名私钥和随机密码仅存在原项目 .private 目录，未放入源码包。请备份该目录以便未来覆盖升级；源代码可以不带这些文件重建，但会使用新签名。
 
 验证记录见 docs/verification.md。无实体手机验证，已在Android12模拟器安装并验证文件读取和历史恢复。
 
 PDF提取使用Apache-2.0许可的PDFBox-Android（https://github.com/TomRoush/PdfBox-Android），其他Flutter包许可证可在设置“开源许可”查看。
+
+## 联网搜索
+当前版本尚未接入网页读取和搜索工具，只支持对话及上传文件。模型知识不等于实时搜索；中转API能聊天不代表已提供联网工具。

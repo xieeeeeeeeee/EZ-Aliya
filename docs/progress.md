@@ -11,3 +11,5 @@ Task3 complete：release通用APK构建完成，独立签名v2/v3验证通过，
 R8规则：仅忽略PDFBox可选JPEG2000解码类，不包含该图片解码功能。
 源码归档不含.private签名资料、API密钥及build目录；实体手机兼容范围见verification.md。
 1.0.2：按用户明确指定改名codex，图标直接复用附件粉色GPT原图，原签名和包名保留；20测试、analyze、release构建、签名及Android12覆盖安装和视觉核验通过。
+
+1.0.3：按用户澄清，截图仅作参考。重新制作高清粉色GPT矢量启动图标，背景改白色；原名称、包名和签名保留。20测试、analyze、最终release、签名验证以及Android12覆盖安装和图标视觉核验通过。已解释当前客户端未接搜索/网页工具，未把普通对话声称为联网。

@@ -1059,7 +1059,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'codex',
-                  applicationVersion: '1.0.2',
+                  applicationVersion: '1.0.3',
                 ),
                 child: const Text('开源许可'),
               ),

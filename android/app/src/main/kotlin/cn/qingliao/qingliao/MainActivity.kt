@@ -32,10 +32,36 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 class MainActivity : FlutterActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var picker: MethodChannel.Result? = null
-    private val limit = 20 * 1024 * 1024
+    private var savePicker: MethodChannel.Result? = null
+    private var exportFile: File? = null
+    // Worker-confined leases: an imported index survives pruning until Dart acknowledges it.
+    private val awaitingIndexes = mutableSetOf<String>()
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qingliao/native").setMethodCallHandler { call, result ->
+            if (call.method == "saveDocument") {
+                if (savePicker != null || picker != null) { result.error("busy", "已有文件等待选择或保存", null); return@setMethodCallHandler }
+                savePicker = result
+                executor.execute {
+                    try {
+                        val spec = org.json.JSONObject(call.arguments as Map<*, *>)
+                        val file = DocumentExporter(this).generate(spec)
+                        val format = spec.getString("format")
+                        val mime = when(format) { "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"; "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; else -> "application/pdf" }
+                        val title = spec.getString("title").replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").take(80)
+                        runOnUiThread {
+                            try {
+                                exportFile = file
+                                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE); type = mime
+                                    putExtra(Intent.EXTRA_TITLE, "$title.$format")
+                                }, 702)
+                            } catch (_: Exception) { file.delete(); exportFile=null; savePicker=null; result.error("save", "无法打开系统保存面板", null) }
+                        }
+                    } catch (e: Exception) { runOnUiThread { savePicker=null; result.error("export", e.message ?: "文件生成失败", null) } }
+                }
+                return@setMethodCallHandler
+            }
             if (call.method == "openUrl") {
                 try {
                     val uri = Uri.parse(call.arguments as String)
@@ -46,7 +72,7 @@ class MainActivity : FlutterActivity() {
                 return@setMethodCallHandler
             }
             if (call.method == "pickFile") {
-                if (picker != null) { result.error("busy", "文件选择器正在使用", null); return@setMethodCallHandler }
+                if (picker != null || savePicker != null) { result.error("busy", "文件选择器正在使用", null); return@setMethodCallHandler }
                 picker = result
                 try {
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -62,6 +88,24 @@ class MainActivity : FlutterActivity() {
                     val value: Any? = when (call.method) {
                         "readKey" -> readKey()
                         "saveKey" -> { saveKey(call.arguments as String); null }
+                        "resolveDocument" -> {
+                            val args = call.arguments as Map<*, *>
+                            LargeDocumentReader(this).resolve(args["documentId"] as String, args["query"] as String)
+                        }
+                        "pruneIndexes" -> {
+                            val retained=(call.arguments as List<*>).filterIsInstance<String>().toMutableSet()
+                            awaitingIndexes.removeAll(retained)
+                            retained.addAll(awaitingIndexes)
+                            val history=org.json.JSONArray(File(filesDir,"history.json").let {if(it.exists()) it.readText() else "[]"})
+                            for(i in 0 until history.length()) {
+                                val messages=history.getJSONObject(i).optJSONArray("messages") ?: continue
+                                for(j in 0 until messages.length()) {
+                                    val attachments=messages.getJSONObject(j).optJSONArray("attachments") ?: continue
+                                    for(k in 0 until attachments.length()) attachments.getJSONObject(k).optString("documentId").takeIf {it.isNotEmpty()}?.let {retained.add(it)}
+                                }
+                            }
+                            LargeDocumentReader(this).prune(retained); null
+                        }
                         "readHistory" -> File(filesDir, "history.json").let { if (it.exists()) it.readText() else "[]" }
                         "saveHistory" -> {
                             val file = File(filesDir, "history.json")
@@ -73,13 +117,29 @@ class MainActivity : FlutterActivity() {
                         else -> throw Exception("不支持的操作")
                     }
                     runOnUiThread { result.success(value) }
-                } catch (_: Exception) { runOnUiThread { result.error("storage", "本机加密或存储操作失败，请检查可用空间后重试", null) } }
+                } catch (e: Exception) { runOnUiThread { result.error("storage", if(call.method == "resolveDocument") e.message ?: "索引读取失败" else "本机加密或存储操作失败，请检查可用空间后重试", null) } }
             }
         }
     }
     @Deprecated("Uses platform file picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 702) {
+            val result=savePicker ?: return
+            val file=exportFile
+            savePicker=null; exportFile=null
+            val uri=data?.data
+            if(resultCode!=Activity.RESULT_OK || uri==null || file==null) {file?.delete();result.success(null);return}
+            executor.execute {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
+                        ?: throw Exception("无法写入所选位置")
+                    runOnUiThread { result.success(uri.toString()) }
+                } catch (e:Exception) {runOnUiThread {result.error("save",e.message ?: "保存失败",null)}}
+                finally {file.delete()}
+            }
+            return
+        }
         if (requestCode != 701) return
         val result = picker ?: return
         picker = null
@@ -87,104 +147,11 @@ class MainActivity : FlutterActivity() {
         if (resultCode != Activity.RESULT_OK || uri == null) { result.success(null); return }
         executor.execute {
             try {
-                val file = readAttachment(uri)
+                val file = LargeDocumentReader(this).read(uri)
+                (file["documentId"] as? String)?.let { awaitingIndexes.add(it) }
                 runOnUiThread { result.success(file) }
             } catch (e: Exception) { runOnUiThread { result.error("file", e.message ?: "无法读取文件", null) } }
         }
-    }
-    private fun limitedRead(input: java.io.InputStream, max: Int): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            if (out.size() + count > max) throw Exception("文件过大，请拆分后再添加（单文件最多 20 MB）")
-            out.write(buffer, 0, count)
-        }
-        return out.toByteArray()
-    }
-    private fun readAttachment(uri: Uri): Map<String, Any?> {
-        var name = "附件"
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val n = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (n >= 0) name = cursor.getString(n) ?: name
-                val s = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (s >= 0 && !cursor.isNull(s) && cursor.getLong(s) > limit) throw Exception("文件超过 20 MB，请先拆分")
-            }
-        }
-        val bytes = contentResolver.openInputStream(uri)?.use { limitedRead(it, limit) } ?: throw Exception("无法打开文件")
-        val mime = contentResolver.getType(uri) ?: ""
-        val ext = name.substringAfterLast('.', "").lowercase()
-        if (mime.startsWith("image/") || ext in listOf("jpg", "jpeg", "png", "webp", "heic", "bmp")) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth < 1 || bounds.outHeight < 1) throw Exception("无法读取图片，请转换为 PNG 或 JPEG")
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw Exception("无法读取图片")
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
-            bitmap.recycle()
-            return mapOf("name" to name, "image" to Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
-        }
-        val text = when {
-            ext == "pdf" || mime == "application/pdf" -> {
-                PDFBoxResourceLoader.init(applicationContext)
-                PDDocument.load(bytes).use { doc ->
-                    if (doc.numberOfPages > 200) throw Exception("PDF 超过 200 页，请拆分后添加")
-                    if (!doc.currentAccessPermission.canExtractContent()) throw Exception("PDF 不允许提取文字，请先解除文档限制")
-                    val writer = object : java.io.Writer() {
-                        val content = StringBuilder()
-                        override fun write(c: CharArray, offset: Int, length: Int) {
-                            if (content.length + length > 60000) throw Exception("文档超过 60,000 字符，请拆分后添加")
-                            content.append(c, offset, length)
-                        }
-                        override fun flush() {}
-                        override fun close() {}
-                    }
-                    PDFTextStripper().writeText(doc, writer)
-                    writer.content.toString()
-                }
-            }
-            ext == "docx" -> {
-                var extracted: String? = null
-                ZipInputStream(bytes.inputStream()).use { zip ->
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        if (entry.name != "word/document.xml") continue
-                        val xml = limitedRead(zip, 4 * 1024 * 1024)
-                        val parser = Xml.newPullParser()
-                        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-                        parser.setInput(xml.inputStream(), "UTF-8")
-                        val out = StringBuilder()
-                        var inText = false
-                        while (parser.eventType != XmlPullParser.END_DOCUMENT) {
-                            when (parser.eventType) {
-                                XmlPullParser.START_TAG -> { if (parser.name == "t") inText = true; if (parser.name == "tab") out.append('\t') }
-                                XmlPullParser.TEXT -> if (inText) out.append(parser.text)
-                                XmlPullParser.END_TAG -> { if (parser.name == "t") inText = false; if (parser.name in listOf("p", "tr")) out.append('\n') }
-                            }
-                            if (out.length > 60000) throw Exception("文档超过 60,000 字符，请拆分后添加")
-                            parser.next()
-                        }
-                        extracted = out.toString()
-                        break
-                    }
-                }
-                extracted ?: throw Exception("DOCX 内容不可读，请确认文件格式")
-            }
-            ext in listOf("txt", "md", "csv", "json", "log", "xml", "yaml", "yml", "py", "js", "ts", "java", "kt", "c", "cpp", "h", "html", "css", "sql") || mime.startsWith("text/") -> {
-                if (bytes.size > 1024 * 1024) throw Exception("文本过大，请拆分后添加")
-                if (bytes.contains(0.toByte())) throw Exception("此文件不是支持的文本编码，请转换为 UTF-8")
-                try { Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF") }
-                catch (_: Exception) { charset("GB18030").decode(ByteBuffer.wrap(bytes)).toString() }
-            }
-            else -> throw Exception("暂不支持此格式，请使用图片、PDF、DOCX 或文本（旧版 DOC 请另存为 DOCX）")
-        }.trim()
-        if (text.isBlank()) throw Exception("未提取到文字；扫描 PDF 请先做 OCR，或上传页面截图")
-        if (text.length > 60000) throw Exception("文档超过 60,000 字符，请拆分后添加")
-        return mapOf("name" to name, "text" to text)
     }
     private fun secret(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

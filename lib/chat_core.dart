@@ -32,13 +32,36 @@ class Attachment {
   final String name;
   final String? text;
   final String? image;
-  Attachment({required this.name, this.text, this.image});
-  Map<String, dynamic> toJson() => {'name': name, 'text': text, 'image': image};
-  factory Attachment.fromJson(Map<String, dynamic> j) =>
-      Attachment(name: j['name'], text: j['text'], image: j['image']);
+  final String? documentId;
+  final int? sizeBytes, characterCount;
+  Attachment({
+    required this.name,
+    this.text,
+    this.image,
+    this.documentId,
+    this.sizeBytes,
+    this.characterCount,
+  });
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'text': text,
+    'image': image,
+    if (documentId != null) 'documentId': documentId,
+    if (sizeBytes != null) 'sizeBytes': sizeBytes,
+    if (characterCount != null) 'characterCount': characterCount,
+  };
+  factory Attachment.fromJson(Map<String, dynamic> j) => Attachment(
+    name: j['name'],
+    text: j['text'],
+    image: j['image'],
+    documentId: j['documentId'],
+    sizeBytes: j['sizeBytes'],
+    characterCount: j['characterCount'],
+  );
 }
 
 class ChatMessage {
+  Map<String, dynamic>? document;
   final String role;
   String text;
   final List<Attachment> attachments;
@@ -48,14 +71,19 @@ class ChatMessage {
     'role': role,
     'text': text,
     'attachments': attachments.map((a) => a.toJson()).toList(),
+    if (document != null) 'document': document,
   };
-  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
-    j['role'],
-    j['text'],
-    (j['attachments'] as List? ?? [])
-        .map((a) => Attachment.fromJson(Map<String, dynamic>.from(a)))
-        .toList(),
-  );
+  factory ChatMessage.fromJson(Map<String, dynamic> j) =>
+      ChatMessage(
+          j['role'],
+          j['text'],
+          (j['attachments'] as List? ?? [])
+              .map((a) => Attachment.fromJson(Map<String, dynamic>.from(a)))
+              .toList(),
+        )
+        ..document = j['document'] == null
+            ? null
+            : Map<String, dynamic>.from(j['document']);
   Map<String, dynamic> toApi() {
     final docs = attachments
         .where((a) => a.text != null)
@@ -65,7 +93,10 @@ class ChatMessage {
         )
         .join();
     final images = attachments.where((a) => a.image != null);
-    final combined = text + docs;
+    final generated = document == null
+        ? ''
+        : '\n\n<generated_document>\n${jsonEncode(document)}\n</generated_document>';
+    final combined = text + docs + generated;
     return {
       'role': role,
       'content': images.isEmpty

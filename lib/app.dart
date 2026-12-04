@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'formatted_message.dart';
+import 'document_creation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_core.dart';
 import 'platform_services.dart';
@@ -47,6 +48,9 @@ class _ChatPageState extends State<ChatPage> {
   List<String> models = [];
   String reasoningEffort = '';
   bool webSearch = true;
+  bool savingDocument = false;
+  bool creatingDocument = false;
+  String? documentRetryRequest, documentRetryFormat;
   String webStatus = '正在连接联网服务…';
   bool ready = false, busy = false, picking = false;
   bool historyLoaded = false;
@@ -87,6 +91,9 @@ class _ChatPageState extends State<ChatPage> {
       error = '历史读取失败，已暂停保存以保护原始记录。请重试读取。';
     }
     if (mounted) setState(() => ready = true);
+    if (historyLoaded) {
+      unawaited(NativeServices.pruneIndexes(retainedDocumentIds()));
+    }
   }
 
   void notice(String text) {
@@ -95,6 +102,17 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  List<String> retainedDocumentIds() => <String>{
+    for (final c in conversations)
+      for (final m in c.messages)
+        for (final a in m.attachments)
+          if (a.documentId != null) a.documentId!,
+    for (final m in current.messages)
+      for (final a in m.attachments)
+        if (a.documentId != null) a.documentId!,
+    for (final a in pending)
+      if (a.documentId != null) a.documentId!,
+  }.toList();
   void save() {
     if (!historyLoaded) return;
     final snapshot = conversations
@@ -102,6 +120,7 @@ class _ChatPageState extends State<ChatPage> {
         .toList();
     saveQueue = saveQueue
         .then((_) => NativeServices.saveHistory(snapshot))
+        .then((_) => NativeServices.pruneIndexes(retainedDocumentIds()))
         .catchError((Object e) {
           notice('历史记录保存失败，请检查手机存储空间。');
         });
@@ -121,6 +140,7 @@ class _ChatPageState extends State<ChatPage> {
       error = null;
       input.clear();
     });
+    unawaited(NativeServices.pruneIndexes(retainedDocumentIds()));
   }
 
   Future<void> attach() async {
@@ -131,7 +151,10 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => picking = true);
     try {
       final file = await NativeServices.pickFile();
-      if (mounted && file != null) setState(() => pending.add(file));
+      if (mounted && file != null) {
+        setState(() => pending.add(file));
+        unawaited(NativeServices.pruneIndexes(retainedDocumentIds()));
+      }
     } on PlatformException catch (e) {
       notice(e.message ?? '文件读取失败');
     } catch (_) {
@@ -150,12 +173,17 @@ class _ChatPageState extends State<ChatPage> {
         current.messages.last.text.isEmpty) {
       current.messages.removeLast();
     }
-    setState(() => busy = false);
+    setState(() {
+      busy = false;
+      creatingDocument = false;
+    });
     save();
   }
 
   Future<void> send({bool retry = false}) async {
     if (busy || picking) return;
+    documentRetryRequest = null;
+    documentRetryFormat = null;
     if (!historyLoaded) {
       notice('请先重试读取历史记录，避免覆盖旧数据。');
       return;
@@ -216,7 +244,13 @@ class _ChatPageState extends State<ChatPage> {
     );
     activeApi = api;
     try {
-      await for (final chunk in api.reply(contextMessages)) {
+      final query = contextMessages.lastWhere((m) => m.role == 'user').text;
+      final resolved = await NativeServices.resolveAttachments(
+        contextMessages,
+        query,
+      );
+      if (!mounted || token != generation) return;
+      await for (final chunk in api.reply(resolved)) {
         if (!mounted || token != generation) break;
         setState(() => assistant.text += chunk);
         bottom();
@@ -236,6 +270,177 @@ class _ChatPageState extends State<ChatPage> {
       api.close();
       if (mounted && token == generation) {
         setState(() => busy = false);
+        activeApi = null;
+        save();
+      }
+    }
+  }
+
+  Future<void> saveDocument(Map<String, dynamic> spec) async {
+    if (savingDocument) return;
+    setState(() => savingDocument = true);
+    try {
+      final uri = await NativeServices.saveDocument(spec);
+      if (uri != null) {
+        notice('文件已保存，可在所选目录中打开。');
+      } else {
+        notice('已取消保存，仍可点击文件卡片再次保存。');
+      }
+    } on PlatformException catch (e) {
+      notice(e.message ?? '文件生成或保存失败');
+    } catch (_) {
+      notice('文件生成或保存失败，请重试。');
+    } finally {
+      if (mounted) setState(() => savingDocument = false);
+    }
+  }
+
+  Future<void> createDocument() async {
+    if (busy || picking || savingDocument || !historyLoaded) return;
+    if (apiKey.isEmpty) {
+      notice('请先在设置中填写 API 密钥。');
+      await settings();
+      return;
+    }
+    final requestController = TextEditingController(
+      text: input.text.isNotEmpty ? input.text : documentRetryRequest ?? '',
+    );
+    var format = documentRetryFormat ?? 'pptx';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('创建文件'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: format,
+                  decoration: const InputDecoration(labelText: '文件格式'),
+                  items: documentFormats.entries
+                      .map(
+                        (e) => DropdownMenuItem(
+                          value: e.key,
+                          child: Text(e.value),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => update(() => format = value!),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: requestController,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: const InputDecoration(
+                    labelText: '内容要求',
+                    hintText: '例如：根据这份附件创建一份10页的课堂汇报',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text('使用当前对话及附件。生成后点击文件卡片另存到手机；支持可编辑的基础文字排版。'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('生成文件'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final request = requestController.text.trim();
+    requestController.dispose();
+    if (accepted != true || !mounted) return;
+    if (request.isEmpty) {
+      notice('请填写文件内容要求。');
+      return;
+    }
+    documentRetryRequest = null;
+    documentRetryFormat = null;
+    if (pending.isNotEmpty) {
+      current.messages.add(
+        ChatMessage.user('文件资料', attachments: List.of(pending)),
+      );
+      pending = [];
+    }
+    current.messages.add(
+      ChatMessage.user('创建 ${format.toUpperCase()}：$request'),
+    );
+    if (!conversations.contains(current)) conversations.insert(0, current);
+    if (current.title == '新对话') {
+      current.title = request.length > 24 ? request.substring(0, 24) : request;
+    }
+    input.clear();
+    final token = ++generation;
+    setState(() {
+      busy = true;
+      creatingDocument = true;
+      error = null;
+    });
+    save();
+    await saveQueue;
+    if (!mounted || token != generation) return;
+    final contextMessages = List<ChatMessage>.of(current.messages);
+    final assistant = ChatMessage('assistant', '');
+    current.messages.add(assistant);
+    final api = ChatApi(
+      endpoint,
+      apiKey,
+      model,
+      reasoningEffort: reasoningEffort,
+    );
+    activeApi = api;
+    try {
+      final resolved = await NativeServices.resolveAttachments(
+        contextMessages,
+        request,
+      );
+      if (!mounted || token != generation) return;
+      final buffer = StringBuffer();
+      await for (final chunk in api.reply([
+        ...resolved,
+        ChatMessage.user(documentPrompt(request, format)),
+      ])) {
+        if (token != generation) return;
+        buffer.write(chunk);
+        if (buffer.length > 200000) {
+          throw const FormatException('模型返回内容过长，请减少篇幅。');
+        }
+      }
+      final spec = parseDocumentSpec(buffer.toString(), format);
+      if (!mounted || token != generation) return;
+      setState(() {
+        assistant.document = spec;
+        assistant.text =
+            '已准备《${spec['title']}》的 ${format.toUpperCase()} 文件内容。点击下方按钮生成并保存。';
+      });
+      bottom();
+    } catch (e) {
+      if (mounted && token == generation) {
+        current.messages.remove(assistant);
+        documentRetryRequest = request;
+        documentRetryFormat = format;
+        setState(
+          () => error = e is FormatException
+              ? e.message.toString()
+              : '文件内容生成失败，请检查网络、模型和额度后重试。',
+        );
+      }
+    } finally {
+      api.close();
+      if (mounted && token == generation) {
+        setState(() {
+          busy = false;
+          creatingDocument = false;
+        });
         activeApi = null;
         save();
       }
@@ -382,7 +587,10 @@ class _ChatPageState extends State<ChatPage> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('EZ Aliya', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text(
+              'EZ Aliya',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
             Text(
               current.title,
               maxLines: 1,
@@ -536,7 +744,9 @@ class _ChatPageState extends State<ChatPage> {
                             Expanded(
                               child: Text(
                                 busy && webSearch
-                                    ? webStatus
+                                    ? (creatingDocument
+                                          ? '正在生成文件内容…'
+                                          : webStatus)
                                     : '联网搜索 · 可读取公开网页',
                               ),
                             ),
@@ -604,7 +814,11 @@ class _ChatPageState extends State<ChatPage> {
                                         } else if (current
                                             .messages
                                             .isNotEmpty) {
-                                          send(retry: true);
+                                          if (documentRetryRequest != null) {
+                                            createDocument();
+                                          } else {
+                                            send(retry: true);
+                                          }
                                         } else {
                                           setState(() => error = null);
                                         }
@@ -646,11 +860,16 @@ class _ChatPageState extends State<ChatPage> {
                                             : Icons.description_outlined,
                                         size: 18,
                                       ),
-                                      onDeleted: busy
+                                      onDeleted: busy || picking
                                           ? null
-                                          : () => setState(
-                                              () => pending.remove(a),
-                                            ),
+                                          : () {
+                                              setState(() => pending.remove(a));
+                                              unawaited(
+                                                NativeServices.pruneIndexes(
+                                                  retainedDocumentIds(),
+                                                ),
+                                              );
+                                            },
                                     ),
                                   ),
                                 )
@@ -674,6 +893,13 @@ class _ChatPageState extends State<ChatPage> {
                                       ),
                                     )
                                   : const Icon(Icons.add_circle_outline),
+                            ),
+                            IconButton(
+                              tooltip: '创建文件',
+                              onPressed: busy || picking || savingDocument
+                                  ? null
+                                  : createDocument,
+                              icon: const Icon(Icons.file_present_outlined),
                             ),
                             Expanded(
                               child: TextField(
@@ -713,7 +939,9 @@ class _ChatPageState extends State<ChatPage> {
                         child: Text(
                           busy
                               ? '正在生成 · 可随时停止'
-                              : '支持图片、PDF、DOCX、文本 · 单文件 20 MB',
+                              : picking
+                              ? '正在读取并索引文件，请稍候…'
+                              : '支持 PDF、DOCX、PPTX、文本、图片 · 单文件 200 MB',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11,
@@ -835,7 +1063,7 @@ class _ChatPageState extends State<ChatPage> {
                             ],
                           )
                         : Text(
-                            '附件：${a.name}',
+                            '附件：${a.name}${a.documentId != null ? '\n已本地索引，本轮仅发送相关片段' : ''}',
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               color: colors.primary,
@@ -868,6 +1096,21 @@ class _ChatPageState extends State<ChatPage> {
               ],
             ),
           ),
+          if (!user && message.document != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: FilledButton.icon(
+                onPressed: busy || savingDocument
+                    ? null
+                    : () => saveDocument(message.document!),
+                icon: const Icon(Icons.save_alt),
+                label: Text(
+                  savingDocument
+                      ? '正在生成或保存…'
+                      : '生成并保存 ${(message.document!['format'] as String).toUpperCase()}',
+                ),
+              ),
+            ),
           if (!user && message.text.isNotEmpty && !busy)
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -1107,14 +1350,14 @@ class _SettingsPageState extends State<SettingsPage> {
               const Text('文件说明', style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               const Text(
-                'PDF 和 DOCX 在本机提取文字后发送；图片交给支持视觉的模型。扫描版 PDF 需先做 OCR。支持 UTF-8 / GB18030 文本，不支持旧版 .doc。每份文档最多 60,000 字符。',
+                '单文件最大200 MB。PDF、DOCX、PPTX和文本在本机读取并索引；每轮发送相关片段，不能代表模型一次看完全文。图片压缩后交给视觉模型。扫描PDF需先OCR；旧DOC/PPT需另存新格式。可创建并保存PPTX、DOCX、PDF。',
               ),
               const SizedBox(height: 16),
               TextButton(
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'EZ Aliya',
-                  applicationVersion: '1.0.6',
+                  applicationVersion: '1.0.7',
                 ),
                 child: const Text('开源许可'),
               ),

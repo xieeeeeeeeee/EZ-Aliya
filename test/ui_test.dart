@@ -23,6 +23,34 @@ void main() {
     expect(find.text('API 密钥'), findsOneWidget);
     expect(find.text('保存设置'), findsOneWidget);
   });
+  testWidgets(
+    'create file dialog offers PPTX DOCX and PDF without layout errors',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('qingliao/native'),
+            (call) async => call.method == 'readKey'
+                ? 'test-key'
+                : call.method == 'readHistory'
+                ? '[]'
+                : null,
+          );
+      await tester.pumpWidget(const QingliaoApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('创建文件'));
+      await tester.pumpAndSettle();
+      expect(find.text('内容要求'), findsOneWidget);
+      await tester.tap(find.text('PowerPoint 演示文稿'));
+      await tester.pumpAndSettle();
+      expect(find.text('Word 文档'), findsOneWidget);
+      expect(find.text('PDF 文档'), findsOneWidget);
+      await tester.tap(find.text('Word 文档'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('web switch defaults on and persists off across restart', (
     tester,
   ) async {

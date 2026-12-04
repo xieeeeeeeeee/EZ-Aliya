@@ -1,6 +1,6 @@
 # EZ Aliya Android
 
-手机端 GPT API 客户端。
+EZ Aliya 是一款手机GPT / 安卓GPT客户端，使用 Flutter 开发，支持自填 OpenAI 兼容 API 和中转接口，提供流式对话、联网搜索、公式渲染、200MB 文件本地索引，以及 PPTX、DOCX、PDF 创建与保存。
 
 [下载安卓安装包](https://github.com/xieeeeeeeeee/EZ-Aliya/releases/latest)
 

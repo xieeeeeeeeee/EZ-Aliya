@@ -7,11 +7,11 @@ EZ Aliya 是一款手机GPT / 安卓GPT客户端，使用 Flutter 开发，支�
 可安装的中文GPT客户端，支持流式聊天、停止/重新生成/复制、本地多会话、图片和文件问答、系统浅深色。
 
 ## 安装和首次使用
-1. 把 EZ-Aliya-1.0.7.apk 发送到安卓手机，打开文件安装（Android 8或更高）。按手机提示允许当前文件管理器安装此应用。已安装1.0.0可直接覆盖升级，无需卸载。
+1. 把 EZ-Aliya-1.0.8.apk 发送到安卓手机，打开文件安装（Android 8或更高）。按手机提示允许当前文件管理器安装此应用。已安装1.0.0可直接覆盖升级，无需卸载。
 2. 打开“EZ Aliya”，点右上角设置。
 3. API地址已填 https://www.yoyoapi.top/v1 ，模型默认 gpt-6.2-sol。
 4. 粘贴自己的API密钥，点“测试连接并获取模型”，然后“保存设置”。安装包不包含密钥。
-5. 在输入框左侧点加号选择附件，再输入问题发送。
+5. 在输入框左侧点加号打开工具面板，选择“上传附件”；也可直接创建PPTX/DOCX/PDF。
 
 ## 思考强度
 聊天页点模型栏下方的“思考：默认”可选择默认、关闭（none）、最少（minimal）、轻度（low）、中等（medium）、高（high）、极高（xhigh）、极限（max）。自动保存，下次发送或重新生成生效。
@@ -33,7 +33,7 @@ flutter test
 flutter analyze
 flutter build apk --release
 ```
-Flutter构建产物默认使用开发签名；交付APK另用项目独立私钥签名。在Windows执行 ./sign-apk.ps1 -AndroidSdk <SDK目录> -JavaHome <JDK目录>，输出dist/EZ-Aliya-1.0.7.apk。
+Flutter构建产物默认使用开发签名；交付APK另用项目独立私钥签名。在Windows执行 ./sign-apk.ps1 -AndroidSdk <SDK目录> -JavaHome <JDK目录>，输出dist/EZ-Aliya-1.0.8.apk。
 独立签名私钥和随机密码仅存在原项目 .private 目录，未放入源码包。请备份该目录以便未来覆盖升级；源代码可以不带这些文件重建，但会使用新签名。
 
 验证记录见 docs/verification.md。无实体手机验证，已在Android12模拟器安装并验证文件读取和历史恢复。
@@ -54,3 +54,12 @@ PPTX、DOCX为可编辑的基础文字排版，PPT采用统一版式并自动续
 
 ## 大文件读取范围
 200 MiB为输入文件大小上限。支持PDF文字、DOCX/PPTX正文、UTF-8/GB18030文本和受支持图片。为防止异常压缩文件耗尽存储，解压XML最多1GiB、提取文字最多512Mi字符，超过时明确报错。图片采样压缩，扫描PDF不含OCR；旧DOC/PPT需另存新格式。读取/索引可能需要较长时间和足够本地空间。删除不再引用的附件/会话会清理本地索引；不是把200MB全文交给模型。
+
+## 手机界面
+1.0.8采用白底与少量粉色：紧凑模型入口、输入区思考/联网工具、附件与文档面板、会话标题搜索、清晰文件卡片；支持系统暗色。向上阅读时不自动抢滚动，可点击“回到最新消息”。
+
+界面交互研究参考[DSH Go](https://github.com/ccch1mneyyy/dsh-Go)、[DSHgo](https://github.com/just-a-FA-for-name/DSHgo)、[DeepSeek官方移动界面](https://www.deepseek.com/en/download/)及[豆包官方商店图](https://apps.apple.com/cn/app/id6459478672)，采用独立Flutter实现。观察依据和设计映射见[参考记录](docs/mobile-ui-references.md)。
+
+[首页预览](docs/ui-v1.0.8-home.png) · [对话与文件卡片](docs/ui-v1.0.8-chat.png) · [暗色预览](docs/ui-v1.0.8-dark.png) · [附件面板](docs/ui-v1.0.8-tools.png)
+
+对话截图使用固定演示数据验证排版，不是实际模型作答记录；正式安装包不附带演示对话。

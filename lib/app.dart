@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'formatted_message.dart';
@@ -15,17 +16,8 @@ class QingliaoApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'EZ Aliya',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF7C3AED)),
-      useMaterial3: true,
-    ),
-    darkTheme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFA78BFA),
-        brightness: Brightness.dark,
-      ),
-      useMaterial3: true,
-    ),
+    theme: aliyaTheme(Brightness.light),
+    darkTheme: aliyaTheme(Brightness.dark),
     home: const ChatPage(),
   );
 }
@@ -55,12 +47,16 @@ class _ChatPageState extends State<ChatPage> {
   bool ready = false, busy = false, picking = false;
   bool historyLoaded = false;
   String? error;
+  String conversationQuery = '';
+  bool followLatest = true;
+  final scaffoldKey = GlobalKey<ScaffoldState>();
   ChatApi? activeApi;
   int generation = 0;
   Future<void> saveQueue = Future.value();
   @override
   void initState() {
     super.initState();
+    scroll.addListener(trackScroll);
     load();
   }
 
@@ -91,6 +87,7 @@ class _ChatPageState extends State<ChatPage> {
       error = '历史读取失败，已暂停保存以保护原始记录。请重试读取。';
     }
     if (mounted) setState(() => ready = true);
+    if (mounted && current.messages.isNotEmpty) bottom(force: true);
     if (historyLoaded) {
       unawaited(NativeServices.pruneIndexes(retainedDocumentIds()));
     }
@@ -126,15 +123,25 @@ class _ChatPageState extends State<ChatPage> {
         });
   }
 
-  void bottom() {
+  void trackScroll() {
+    if (!scroll.hasClients) return;
+    final nearBottom = scroll.position.extentAfter < 120;
+    if (followLatest != nearBottom) setState(() => followLatest = nearBottom);
+  }
+
+  void bottom({bool force = false}) {
+    if (!force && !followLatest) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
+      if (scroll.hasClients && (force || followLatest)) {
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+      }
     });
   }
 
   void newChat() {
     if (busy || picking) return;
     setState(() {
+      followLatest = true;
       current = Conversation();
       pending = [];
       error = null;
@@ -295,7 +302,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> createDocument() async {
+  Future<void> createDocument({String? preferredFormat}) async {
     if (busy || picking || savingDocument || !historyLoaded) return;
     if (apiKey.isEmpty) {
       notice('请先在设置中填写 API 密钥。');
@@ -305,7 +312,7 @@ class _ChatPageState extends State<ChatPage> {
     final requestController = TextEditingController(
       text: input.text.isNotEmpty ? input.text : documentRetryRequest ?? '',
     );
-    var format = documentRetryFormat ?? 'pptx';
+    var format = preferredFormat ?? documentRetryFormat ?? 'pptx';
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -579,103 +586,61 @@ class _ChatPageState extends State<ChatPage> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'EZ Aliya',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            Text(
-              current.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: '新建对话',
-            onPressed: busy || picking ? null : newChat,
-            icon: const Icon(Icons.add_comment_outlined),
-          ),
-          IconButton(
-            tooltip: '设置',
-            onPressed: busy ? null : settings,
-            icon: const Icon(Icons.tune),
-          ),
-        ],
-      ),
-      drawer: Drawer(
-        child: SafeArea(
+  Future<void> toggleWeb(bool value) async {
+    setState(() => webSearch = value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setBool('web_search', value)) throw Exception();
+    } catch (_) {
+      notice('联网开关已切换，但保存失败。');
+    }
+  }
+
+  Future<void> showTools() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Padding(
-                padding: EdgeInsets.all(24),
+                padding: EdgeInsets.all(16),
                 child: Text(
-                  '你的对话',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                  '添加到对话',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: FilledButton.icon(
-                  onPressed: busy || picking
-                      ? null
-                      : () {
-                          Navigator.pop(context);
-                          newChat();
-                        },
-                  icon: const Icon(Icons.add),
-                  label: const Text('新建对话'),
+              for (final item in [
+                (
+                  'upload',
+                  Icons.upload_file_outlined,
+                  '上传附件',
+                  'PDF、DOCX、PPTX、文本或图片',
                 ),
-              ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: ListView(
-                  children: conversations
-                      .map(
-                        (c) => ListTile(
-                          selected: current == c,
-                          title: Text(
-                            c.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text('${c.messages.length} 条消息'),
-                          enabled: !busy && !picking,
-                          onTap: () {
-                            setState(() {
-                              current = c;
-                              pending = [];
-                              input.clear();
-                              error = null;
-                            });
-                            Navigator.pop(context);
-                          },
-                          trailing: IconButton(
-                            tooltip: '删除对话',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: busy || picking
-                                ? null
-                                : () => deleteChat(c),
-                          ),
-                        ),
-                      )
-                      .toList(),
+                ('pptx', Icons.slideshow_outlined, '创建 PPTX', '把想法整理为演示文稿'),
+                ('docx', Icons.article_outlined, '创建 DOCX', '起草一份可编辑的文档'),
+                ('pdf', Icons.picture_as_pdf_outlined, '创建 PDF', '生成便于分享的文件'),
+              ])
+                ListTile(
+                  minVerticalPadding: 12,
+                  leading: Icon(
+                    item.$2,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text(item.$3),
+                  subtitle: Text(item.$4),
+                  trailing: const Icon(Icons.chevron_right, size: 20),
+                  onTap: () => Navigator.pop(context, item.$1),
                 ),
-              ),
               const Padding(
-                padding: EdgeInsets.all(24),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Text(
-                  '对话保存在此设备\n发送内容将交给你配置的 API',
+                  '单文件最大 200 MB · 每条消息最多 4 个附件',
                   style: TextStyle(fontSize: 12),
                 ),
               ),
@@ -683,272 +648,198 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'upload') {
+      await attach();
+    } else {
+      await createDocument(preferredFormat: action);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      key: scaffoldKey,
+      appBar: AppBar(
+        toolbarHeight: 64,
+        leading: IconButton(
+          tooltip: '打开会话',
+          onPressed: () => scaffoldKey.currentState?.openDrawer(),
+          icon: const Icon(Icons.menu_rounded),
+        ),
+        title: Tooltip(
+          message: '选择模型',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: busy ? null : chooseModel,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'EZ Aliya',
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.5,
+                          ),
+                        ),
+                        Text(
+                          model,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.3,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: '新建对话',
+            onPressed: busy || picking ? null : newChat,
+            icon: const Icon(Icons.edit_square, size: 22),
+          ),
+          IconButton(
+            tooltip: '设置',
+            onPressed: busy ? null : settings,
+            icon: const Icon(Icons.tune_rounded, size: 22),
+          ),
+        ],
+      ),
+      drawer: conversationDrawer(colors),
       body: !ready
           ? const Center(child: CircularProgressIndicator())
           : SafeArea(
               top: false,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 900),
+                  constraints: const BoxConstraints(maxWidth: 800),
                   child: Column(
                     children: [
-                      Material(
-                        color: colors.surfaceContainerLow,
-                        child: InkWell(
-                          onTap: busy ? null : chooseModel,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: current.messages.isEmpty
+                                  ? emptyState(colors)
+                                  : ListView.builder(
+                                      controller: scroll,
+                                      keyboardDismissBehavior:
+                                          ScrollViewKeyboardDismissBehavior
+                                              .onDrag,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        24,
+                                        20,
+                                        24,
+                                      ),
+                                      itemCount: current.messages.length,
+                                      itemBuilder: (context, index) =>
+                                          messageCard(
+                                            current.messages[index],
+                                            index,
+                                          ),
+                                    ),
                             ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.auto_awesome_outlined,
-                                  size: 20,
-                                  color: colors.primary,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    model,
-                                    overflow: TextOverflow.ellipsis,
+                            if (!followLatest && current.messages.isNotEmpty)
+                              Positioned(
+                                right: 16,
+                                bottom: 12,
+                                child: Material(
+                                  color: colors.surface,
+                                  elevation: 3,
+                                  shape: const CircleBorder(),
+                                  child: IconButton(
+                                    tooltip: '回到最新消息',
+                                    onPressed: () {
+                                      setState(() => followLatest = true);
+                                      bottom(force: true);
+                                    },
+                                    icon: const Icon(
+                                      Icons.arrow_downward_rounded,
+                                    ),
                                   ),
                                 ),
-                                const Icon(Icons.expand_more),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Tooltip(
-                            message: '调整思考强度',
-                            child: TextButton.icon(
-                              onPressed: busy ? null : chooseReasoningEffort,
-                              icon: const Icon(Icons.psychology_outlined),
-                              label: Text(
-                                '思考：${reasoningEfforts[reasoningEffort]}',
                               ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                busy && webSearch
-                                    ? (creatingDocument
-                                          ? '正在生成文件内容…'
-                                          : webStatus)
-                                    : '联网搜索 · 可读取公开网页',
-                              ),
-                            ),
-                            Semantics(
-                              label: '联网搜索',
-                              child: Switch(
-                                value: webSearch,
-                                onChanged: busy
-                                    ? null
-                                    : (value) async {
-                                        setState(() => webSearch = value);
-                                        try {
-                                          final prefs =
-                                              await SharedPreferences.getInstance();
-                                          if (!await prefs.setBool(
-                                            'web_search',
-                                            value,
-                                          )) {
-                                            throw Exception();
-                                          }
-                                        } catch (_) {
-                                          notice('联网开关已切换，但保存失败。');
-                                        }
-                                      },
-                              ),
-                            ),
                           ],
                         ),
-                      ),
-                      Expanded(
-                        child: current.messages.isEmpty
-                            ? emptyState(colors)
-                            : ListView.builder(
-                                controller: scroll,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 20,
-                                ),
-                                itemCount: current.messages.length,
-                                itemBuilder: (context, index) =>
-                                    messageCard(current.messages[index], index),
-                              ),
                       ),
                       if (error != null)
-                        Container(
-                          width: double.infinity,
-                          color: colors.errorContainer,
-                          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  error!,
-                                  style: TextStyle(
-                                    color: colors.onErrorContainer,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: busy
-                                    ? null
-                                    : () {
-                                        if (!historyLoaded) {
-                                          load();
-                                        } else if (current
-                                            .messages
-                                            .isNotEmpty) {
-                                          if (documentRetryRequest != null) {
-                                            createDocument();
-                                          } else {
-                                            send(retry: true);
-                                          }
-                                        } else {
-                                          setState(() => error = null);
-                                        }
-                                      },
-                                child: Text(
-                                  !historyLoaded
-                                      ? '重试读取'
-                                      : current.messages.isEmpty
-                                      ? '关闭'
-                                      : '重试',
-                                ),
-                              ),
-                            ],
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: MediaQuery.sizeOf(context).height * .22,
                           ),
-                        ),
-                      if (pending.isNotEmpty)
-                        SizedBox(
-                          height: 56,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            children: pending
-                                .map(
-                                  (a) => Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: InputChip(
-                                      label: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 180,
-                                        ),
-                                        child: Text(
-                                          a.name,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                          child: SingleChildScrollView(
+                            child: Container(
+                              margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                              padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+                              decoration: BoxDecoration(
+                                color: colors.errorContainer,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      error!,
+                                      style: TextStyle(
+                                        color: colors.onErrorContainer,
                                       ),
-                                      avatar: Icon(
-                                        a.image != null
-                                            ? Icons.image_outlined
-                                            : Icons.description_outlined,
-                                        size: 18,
-                                      ),
-                                      onDeleted: busy || picking
-                                          ? null
-                                          : () {
-                                              setState(() => pending.remove(a));
-                                              unawaited(
-                                                NativeServices.pruneIndexes(
-                                                  retainedDocumentIds(),
-                                                ),
-                                              );
-                                            },
                                     ),
                                   ),
-                                )
-                                .toList(),
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            IconButton(
-                              tooltip: '添加文件',
-                              onPressed: busy || picking ? null : attach,
-                              icon: picking
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.add_circle_outline),
-                            ),
-                            IconButton(
-                              tooltip: '创建文件',
-                              onPressed: busy || picking || savingDocument
-                                  ? null
-                                  : createDocument,
-                              icon: const Icon(Icons.file_present_outlined),
-                            ),
-                            Expanded(
-                              child: TextField(
-                                controller: input,
-                                minLines: 1,
-                                maxLines: 5,
-                                enabled: !busy,
-                                decoration: const InputDecoration(
-                                  hintText: '输入消息…',
-                                  contentPadding: EdgeInsets.all(14),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.all(
-                                      Radius.circular(24),
+                                  TextButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () {
+                                            if (!historyLoaded) {
+                                              load();
+                                            } else if (current
+                                                .messages
+                                                .isNotEmpty) {
+                                              if (documentRetryRequest !=
+                                                  null) {
+                                                createDocument();
+                                              } else {
+                                                send(retry: true);
+                                              }
+                                            } else {
+                                              setState(() => error = null);
+                                            }
+                                          },
+                                    child: Text(
+                                      !historyLoaded
+                                          ? '重试读取'
+                                          : current.messages.isEmpty
+                                          ? '关闭'
+                                          : '重试',
                                     ),
                                   ),
-                                ),
-                                textInputAction: TextInputAction.newline,
+                                ],
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            IconButton.filled(
-                              tooltip: busy ? '停止生成' : '发送消息',
-                              onPressed: picking
-                                  ? null
-                                  : busy
-                                  ? stop
-                                  : send,
-                              icon: Icon(
-                                busy ? Icons.stop_rounded : Icons.arrow_upward,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          busy
-                              ? '正在生成 · 可随时停止'
-                              : picking
-                              ? '正在读取并索引文件，请稍候…'
-                              : '支持 PDF、DOCX、PPTX、文本、图片 · 单文件 200 MB',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: colors.onSurfaceVariant,
                           ),
                         ),
-                      ),
+                      composer(colors),
                     ],
                   ),
                 ),
@@ -957,50 +848,435 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget conversationDrawer(ColorScheme colors) => Drawer(
+    child: SafeArea(
+      child: ListView(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 16, 16),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.auto_awesome_rounded,
+                  color: colors.primary,
+                  size: 24,
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    '你的对话',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '关闭会话',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: FilledButton.icon(
+              onPressed: busy || picking
+                  ? null
+                  : () {
+                      Navigator.pop(context);
+                      newChat();
+                    },
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('新建对话'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: TextField(
+              decoration: const InputDecoration(
+                hintText: '搜索对话',
+                prefixIcon: Icon(Icons.search_rounded),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+              ),
+              onChanged: (value) => setState(() => conversationQuery = value),
+            ),
+          ),
+          SizedBox(
+            child: ListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final c in conversations.where(
+                  (c) => c.title.toLowerCase().contains(
+                    conversationQuery.trim().toLowerCase(),
+                  ),
+                ))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      selected: current == c,
+                      selectedTileColor: colors.primaryContainer,
+                      selectedColor: colors.onPrimaryContainer,
+                      title: Text(
+                        c.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${c.messages.length} 条消息',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      enabled: !busy && !picking,
+                      onTap: () {
+                        setState(() {
+                          current = c;
+                          pending = [];
+                          input.clear();
+                          error = null;
+                          followLatest = true;
+                        });
+                        Navigator.pop(context);
+                        bottom(force: true);
+                      },
+                      trailing: IconButton(
+                        tooltip: '删除对话',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                        ),
+                        onPressed: busy || picking ? null : () => deleteChat(c),
+                      ),
+                    ),
+                  ),
+                if (conversations.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      '从一个想法开始，你的对话会保存在这里',
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(indent: 24, endIndent: 24),
+          ListTile(
+            leading: const Icon(Icons.tune_rounded),
+            title: const Text('连接设置'),
+            onTap: busy
+                ? null
+                : () {
+                    Navigator.pop(context);
+                    settings();
+                  },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+            child: Text(
+              '对话保存在此设备 · 发送内容将交给你配置的 API',
+              style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget composer(ColorScheme colors) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: .65)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (pending.isNotEmpty)
+            SizedBox(
+              height: 56,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                children: pending
+                    .map(
+                      (a) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: InputChip(
+                          label: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 160),
+                            child: Text(
+                              a.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          avatar: Icon(
+                            a.image != null
+                                ? Icons.image_outlined
+                                : Icons.description_outlined,
+                            size: 18,
+                          ),
+                          onDeleted: busy || picking
+                              ? null
+                              : () {
+                                  setState(() => pending.remove(a));
+                                  unawaited(
+                                    NativeServices.pruneIndexes(
+                                      retainedDocumentIds(),
+                                    ),
+                                  );
+                                },
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          TextField(
+            controller: input,
+            minLines: 1,
+            maxLines: MediaQuery.sizeOf(context).height < 450 ? 2 : 5,
+            enabled: !busy,
+            style: const TextStyle(fontSize: 16, height: 1.5),
+            decoration: const InputDecoration(
+              hintText: '输入消息…',
+              filled: false,
+              contentPadding: EdgeInsets.fromLTRB(18, 16, 18, 12),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+            ),
+            textInputAction: TextInputAction.newline,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 8, 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: '添加文件',
+                  onPressed: busy || picking ? null : showTools,
+                  icon: picking
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add_rounded, size: 26),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Tooltip(
+                          message: '调整思考强度',
+                          child: TextButton.icon(
+                            onPressed: busy ? null : chooseReasoningEffort,
+                            style: TextButton.styleFrom(
+                              foregroundColor: reasoningEffort.isEmpty
+                                  ? colors.onSurfaceVariant
+                                  : colors.primary,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.psychology_outlined,
+                              size: 18,
+                            ),
+                            label: Text(
+                              '思考：${reasoningEfforts[reasoningEffort]}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                        Tooltip(
+                          message: '联网搜索',
+                          child: FilterChip(
+                            key: const ValueKey('web-search-toggle'),
+                            selected: webSearch,
+                            showCheckmark: false,
+                            avatar: Icon(
+                              Icons.language_rounded,
+                              size: 17,
+                              color: webSearch
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                            ),
+                            label: const Text(
+                              '联网',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            onSelected: busy ? null : toggleWeb,
+                            materialTapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '创建文件',
+                          onPressed: busy || picking || savingDocument
+                              ? null
+                              : createDocument,
+                          icon: const Icon(Icons.note_add_outlined, size: 21),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                IconButton.filled(
+                  tooltip: busy ? '停止生成' : '发送消息',
+                  onPressed: picking
+                      ? null
+                      : busy
+                      ? stop
+                      : () {
+                          followLatest = true;
+                          send();
+                        },
+                  icon: Icon(
+                    busy ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (busy || picking)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 10,
+                    height: 10,
+                    child: CircularProgressIndicator(strokeWidth: 1.5),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      picking
+                          ? '正在读取并索引文件，请稍候…'
+                          : creatingDocument
+                          ? '正在生成文件内容…'
+                          : webSearch
+                          ? webStatus
+                          : '正在生成 · 可随时停止',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
   Widget emptyState(ColorScheme colors) => LayoutBuilder(
     builder: (context, constraints) => SingleChildScrollView(
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: constraints.maxHeight),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(28, 28, 28, 24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.forum_outlined, size: 48, color: colors.primary),
-              const SizedBox(height: 24),
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(23),
+                ),
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 32,
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(height: 22),
               const Text(
                 '有什么想一起解决的？',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  fontSize: 25,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.7,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Text(
-                '聊个想法，读份文档，或从一张图片开始。',
+                '把复杂的事，慢慢聊清楚。',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: colors.onSurfaceVariant),
+                style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
               ),
-              const SizedBox(height: 24),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: ['帮我梳理一个想法', '解释一段代码', '总结这份文件']
-                    .map(
-                      (s) => ActionChip(
-                        label: Text(s),
-                        onPressed: () => input.text = s,
+              const SizedBox(height: 28),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  children: [
+                    for (final item in [
+                      (Icons.lightbulb_outline_rounded, '梳理一个想法', '帮我梳理一个想法'),
+                      (Icons.code_rounded, '解释一段代码', '解释一段代码'),
+                      (Icons.description_outlined, '总结这份文件', '总结这份文件'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: colors.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => input.text = item.$3,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 14,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    item.$1,
+                                    size: 20,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      item.$2,
+                                      style: const TextStyle(fontSize: 14),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.north_west_rounded,
+                                    size: 16,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    )
-                    .toList(),
+                  ],
+                ),
               ),
               if (apiKey.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 20),
-                  child: TextButton.icon(
-                    onPressed: settings,
-                    icon: const Icon(Icons.key_outlined),
-                    label: const Text('先连接你的 API'),
-                  ),
+                TextButton.icon(
+                  onPressed: settings,
+                  icon: const Icon(Icons.key_outlined, size: 18),
+                  label: const Text('先连接你的 API'),
                 ),
             ],
           ),
@@ -1030,11 +1306,11 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: user
+                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+                : EdgeInsets.zero,
             decoration: BoxDecoration(
-              color: user
-                  ? colors.primaryContainer
-                  : colors.surfaceContainerLow,
+              color: user ? colors.primaryContainer : Colors.transparent,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
@@ -1062,11 +1338,54 @@ class _ChatPageState extends State<ChatPage> {
                               ),
                             ],
                           )
-                        : Text(
-                            '附件：${a.name}${a.documentId != null ? '\n已本地索引，本轮仅发送相关片段' : ''}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colors.primary,
+                        : Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: colors.surface,
+                              border: Border.all(color: colors.outlineVariant),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: colors.primaryContainer,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    Icons.description_outlined,
+                                    color: colors.primary,
+                                    size: 22,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        a.name,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        a.documentId != null
+                                            ? '已本地索引 · 按需发送相关片段'
+                                            : '对话附件',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                   ),
@@ -1077,7 +1396,10 @@ class _ChatPageState extends State<ChatPage> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 else if (user)
-                  SelectableText(message.text)
+                  SelectableText(
+                    message.text,
+                    style: const TextStyle(fontSize: 16, height: 1.6),
+                  )
                 else
                   FormattedMessage(
                     data: message.text,
@@ -1098,16 +1420,55 @@ class _ChatPageState extends State<ChatPage> {
           ),
           if (!user && message.document != null)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: FilledButton.icon(
-                onPressed: busy || savingDocument
-                    ? null
-                    : () => saveDocument(message.document!),
-                icon: const Icon(Icons.save_alt),
-                label: Text(
-                  savingDocument
-                      ? '正在生成或保存…'
-                      : '生成并保存 ${(message.document!['format'] as String).toUpperCase()}',
+              padding: const EdgeInsets.only(top: 14),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  border: Border.all(color: colors.outlineVariant),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.article_outlined, color: colors.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            message.document!['title'] as String? ?? '生成的文件',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        '内容已就绪 · 另存到手机后即可使用',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: busy || savingDocument
+                          ? null
+                          : () => saveDocument(message.document!),
+                      icon: const Icon(Icons.save_alt_rounded, size: 20),
+                      label: Text(
+                        savingDocument
+                            ? '正在生成或保存…'
+                            : '生成并保存 ${(message.document!['format'] as String).toUpperCase()}',
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1357,7 +1718,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'EZ Aliya',
-                  applicationVersion: '1.0.7',
+                  applicationVersion: '1.0.8',
                 ),
                 child: const Text('开源许可'),
               ),

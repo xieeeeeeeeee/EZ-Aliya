@@ -56,8 +56,13 @@ void main() {
   ) async {
     await tester.pumpWidget(const QingliaoApp());
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
-    await tester.tap(find.byType(Switch));
+    expect(
+      tester
+          .widget<FilterChip>(find.byKey(const ValueKey('web-search-toggle')))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const ValueKey('web-search-toggle')));
     await tester.pumpAndSettle();
     expect(
       (await SharedPreferences.getInstance()).getBool('web_search'),
@@ -66,7 +71,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(const QingliaoApp());
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(
+      tester
+          .widget<FilterChip>(find.byKey(const ValueKey('web-search-toggle')))
+          .selected,
+      isFalse,
+    );
   });
   testWidgets('reasoning strength selection persists and restores', (
     tester,

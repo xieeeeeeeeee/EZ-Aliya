@@ -1,0 +1,115 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
+import 'package:qingliao/main.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('qingliao/native'),
+          (call) async => call.method == 'readHistory'
+              ? '[]'
+              : call.method == 'readKey'
+              ? 'test-key'
+              : null,
+        );
+  });
+  testWidgets(
+    'thinking control is near composer instead of occupying chat header',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const QingliaoApp());
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.byTooltip('调整思考强度')).dy, greaterThan(600));
+    },
+  );
+  testWidgets('attachment menu offers upload and document creation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('上传附件'), findsOneWidget);
+    expect(find.text('创建 PPTX'), findsOneWidget);
+    expect(find.textContaining('200 MB'), findsWidgets);
+  });
+  testWidgets('conversation search filters history titles', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('qingliao/native'),
+          (call) async => call.method == 'readHistory'
+              ? '[{"id":"a","title":"化学复习","messages":[]},{"id":"b","title":"周报写作","messages":[]}]'
+              : null,
+        );
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('打开会话'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '搜索对话'), '周报');
+    await tester.pumpAndSettle();
+    expect(find.text('周报写作'), findsOneWidget);
+    expect(find.text('化学复习'), findsNothing);
+  });
+  testWidgets('composer remains reachable above keyboard on narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getBottomRight(find.byTooltip('发送消息')).dy,
+      lessThanOrEqualTo(512),
+    );
+    await tester.tap(find.byTooltip('添加文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('上传附件'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'long history opens at latest and reader can return after scrolling',
+    (tester) async {
+      final messages = [
+        for (var i = 0; i < 20; i++)
+          {
+            'role': 'user',
+            'text':
+                '阅读标记$i\n${List.filled(8, '这是一段用于验证聊天滚动位置的历史消息。').join('\n')}',
+            'attachments': [],
+          },
+      ];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('qingliao/native'),
+            (call) async => call.method == 'readHistory'
+                ? jsonEncode([
+                    {'id': 'long', 'title': '长对话', 'messages': messages},
+                  ])
+                : null,
+          );
+      await tester.pumpWidget(const QingliaoApp());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('阅读标记19'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('回到最新消息'), findsOneWidget);
+      await tester.tap(find.byTooltip('回到最新消息'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('阅读标记19'), findsOneWidget);
+    },
+  );
+}

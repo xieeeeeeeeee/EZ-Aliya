@@ -1,7 +1,7 @@
 name: qingliao
 description: Private Android AI chat and document assistant.
 publish_to: none
-version: 1.0.7+8
+version: 1.0.8+9
 environment:
   sdk: ^3.12.0
 dependencies:
@@ -9,7 +9,7 @@ dependencies:
     sdk: flutter
   http: ^1.6.0
   shared_preferences: ^2.5.4
-  flutter_markdown_plus: ^1.0.7
+  flutter_markdown_plus: ^1.0.8
   flutter_math_fork: ^0.7.4
   markdown: ^7.3.1
 dev_dependencies:

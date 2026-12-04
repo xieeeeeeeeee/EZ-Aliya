@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'formatted_message.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_core.dart';
 import 'platform_services.dart';
@@ -12,7 +12,7 @@ class QingliaoApp extends StatelessWidget {
   const QingliaoApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'codex',
+    title: 'EZ Aliya',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF7C3AED)),
@@ -382,7 +382,7 @@ class _ChatPageState extends State<ChatPage> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('codex', style: TextStyle(fontWeight: FontWeight.w700)),
+            const Text('EZ Aliya', style: TextStyle(fontWeight: FontWeight.w700)),
             Text(
               current.title,
               maxLines: 1,
@@ -793,7 +793,7 @@ class _ChatPageState extends State<ChatPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
-              user ? '你' : 'codex',
+              user ? '你' : 'EZ Aliya',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -851,9 +851,8 @@ class _ChatPageState extends State<ChatPage> {
                 else if (user)
                   SelectableText(message.text)
                 else
-                  MarkdownBody(
+                  FormattedMessage(
                     data: message.text,
-                    selectable: true,
                     onTapLink: (_, href, _) async {
                       if (href == null || !isWebLink(href)) {
                         notice('仅支持网页链接。');
@@ -865,7 +864,6 @@ class _ChatPageState extends State<ChatPage> {
                         notice('无法打开链接，请检查是否安装浏览器。');
                       }
                     },
-                    imageBuilder: (_, _, _) => const Text('[远程图片已省略]'),
                   ),
               ],
             ),
@@ -1115,8 +1113,8 @@ class _SettingsPageState extends State<SettingsPage> {
               TextButton(
                 onPressed: () => showLicensePage(
                   context: context,
-                  applicationName: 'codex',
-                  applicationVersion: '1.0.5',
+                  applicationName: 'EZ Aliya',
+                  applicationVersion: '1.0.6',
                 ),
                 child: const Text('开源许可'),
               ),

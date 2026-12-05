@@ -1,8 +1,17 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'chat_core.dart';
+import 'conversation_export.dart';
 
 class NativeServices {
+  static Future<String?> exportConversation(
+    Conversation conversation, {
+    bool share = false,
+  }) => channel.invokeMethod<String>('exportConversation', {
+    'title': conversation.title,
+    'content': conversationMarkdown(conversation),
+    'share': share,
+  });
   static Future<void> openUrl(String url) =>
       channel.invokeMethod('openUrl', url);
   static const channel = MethodChannel('qingliao/native');
@@ -44,7 +53,8 @@ class NativeServices {
       }
       result.add(
         ChatMessage(message.role, message.text, files)
-          ..document = message.document,
+          ..document = message.document
+          ..run = message.run,
       );
     }
     return result;

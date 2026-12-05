@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,7 +24,8 @@ class QingliaoApp extends StatelessWidget {
 }
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key});
+  const ChatPage({super.key, this.clientFactory});
+  final http.Client Function()? clientFactory;
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -52,6 +54,8 @@ class _ChatPageState extends State<ChatPage> {
   final scaffoldKey = GlobalKey<ScaffoldState>();
   ChatApi? activeApi;
   int generation = 0;
+  bool queuePaused = true;
+  ChatMessage? activeAssistant;
   Future<void> saveQueue = Future.value();
   @override
   void initState() {
@@ -101,10 +105,10 @@ class _ChatPageState extends State<ChatPage> {
 
   List<String> retainedDocumentIds() => <String>{
     for (final c in conversations)
-      for (final m in c.messages)
+      for (final m in [...c.messages, ...c.queuedMessages])
         for (final a in m.attachments)
           if (a.documentId != null) a.documentId!,
-    for (final m in current.messages)
+    for (final m in [...current.messages, ...current.queuedMessages])
       for (final a in m.attachments)
         if (a.documentId != null) a.documentId!,
     for (final a in pending)
@@ -143,6 +147,7 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       followLatest = true;
       current = Conversation();
+      queuePaused = true;
       pending = [];
       error = null;
       input.clear();
@@ -175,22 +180,56 @@ class _ChatPageState extends State<ChatPage> {
     generation++;
     activeApi?.close();
     activeApi = null;
-    if (current.messages.isNotEmpty &&
-        current.messages.last.role == 'assistant' &&
-        current.messages.last.text.isEmpty) {
-      current.messages.removeLast();
+    activeAssistant?.run?.finish(status: 'stopped');
+    if (activeAssistant?.text.isEmpty ?? false) {
+      activeAssistant!.text = '已停止生成。';
     }
+    activeAssistant = null;
     setState(() {
       busy = false;
       creatingDocument = false;
+      queuePaused = true;
     });
     save();
   }
 
-  Future<void> send({bool retry = false}) async {
-    if (busy || picking) return;
-    documentRetryRequest = null;
-    documentRetryFormat = null;
+  void enqueueDraft() {
+    if (picking || !historyLoaded) return;
+    if (input.text.trim().isEmpty && pending.isEmpty) return;
+    if (current.queuedMessages.length >= 10) {
+      notice('最多排队 10 条消息，请先移除或发送。');
+      return;
+    }
+    setState(() {
+      current.queuedMessages.add(
+        ChatMessage.user(
+          input.text.trim().isEmpty ? '请分析这些附件。' : input.text.trim(),
+          attachments: List.of(pending),
+        ),
+      );
+      if (!conversations.contains(current)) conversations.insert(0, current);
+      input.clear();
+      pending.clear();
+    });
+    save();
+  }
+
+  Future<void> dispatchQueued(
+    ChatMessage message, {
+    bool interrupt = false,
+  }) async {
+    if (!current.queuedMessages.contains(message) || picking) return;
+    if (busy && !interrupt) return;
+    if (busy) stop();
+    await send(queued: message);
+  }
+
+  Future<void> send({bool retry = false, ChatMessage? queued}) async {
+    if (busy) {
+      if (!retry && queued == null) enqueueDraft();
+      return;
+    }
+    if (picking) return;
     if (!historyLoaded) {
       notice('请先重试读取历史记录，避免覆盖旧数据。');
       return;
@@ -200,12 +239,30 @@ class _ChatPageState extends State<ChatPage> {
       await settings();
       return;
     }
-    if (!retry && input.text.trim().isEmpty && pending.isEmpty) return;
+    if (queued != null && !current.queuedMessages.contains(queued)) return;
+    if (!retry &&
+        queued == null &&
+        input.text.trim().isEmpty &&
+        pending.isEmpty) {
+      return;
+    }
+    documentRetryRequest = null;
+    documentRetryFormat = null;
     if (!retry) {
-      final message = ChatMessage.user(
-        input.text.trim().isEmpty ? '请分析这些附件。' : input.text.trim(),
-        attachments: List.of(pending),
-      );
+      final message =
+          queued ??
+          ChatMessage.user(
+            input.text.trim().isEmpty ? '请分析这些附件。' : input.text.trim(),
+            attachments: List.of(pending),
+          );
+      if (queued != null) {
+        current.queuedMessages.remove(queued);
+        queuePaused = false;
+      } else {
+        if (current.queuedMessages.isEmpty) queuePaused = false;
+        pending.clear();
+        input.clear();
+      }
       current.messages.add(message);
       if (!conversations.contains(current)) conversations.insert(0, current);
       if (current.messages.length == 1) {
@@ -213,8 +270,6 @@ class _ChatPageState extends State<ChatPage> {
             ? message.text.substring(0, 22)
             : message.text;
       }
-      pending.clear();
-      input.clear();
     } else {
       if (current.messages.isEmpty) return;
       if (current.messages.last.role == 'assistant') {
@@ -222,63 +277,96 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
     final token = ++generation;
+    final contextMessages = List<ChatMessage>.of(current.messages);
+    final run = RunLog()..stage('准备对话');
+    final assistant = ChatMessage('assistant', '')..run = run;
+    current.messages.add(assistant);
+    activeAssistant = assistant;
     setState(() {
       busy = true;
       error = null;
     });
     save();
+    bottom();
     await saveQueue;
     if (!mounted || token != generation) return;
-    final contextMessages = List<ChatMessage>.of(current.messages);
-    final assistant = ChatMessage('assistant', '');
-    current.messages.add(assistant);
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    bottom();
-    final api = ChatApi(
-      endpoint,
-      apiKey,
-      model,
-      reasoningEffort: reasoningEffort,
-      webSearch: webSearch,
-      onWebStatus: (status) {
-        if (mounted && token == generation && webStatus != status) {
-          setState(() => webStatus = status);
-        }
-      },
-    );
-    activeApi = api;
+    ChatApi? api;
+    var completed = false;
     try {
+      api = ChatApi(
+        endpoint,
+        apiKey,
+        model,
+        client: widget.clientFactory?.call(),
+        reasoningEffort: reasoningEffort,
+        webSearch: webSearch,
+        onTool: (label) {
+          if (mounted && token == generation) {
+            setState(
+              () => run.addTool(switch (label) {
+                'search' || 'web_search' => '网页搜索',
+                'open_page' => '读取网页',
+                'find' => '页内查找',
+                _ => label,
+              }),
+            );
+          }
+        },
+        onWebStatus: (status) {
+          if (mounted && token == generation && webStatus != status) {
+            setState(() {
+              webStatus = status;
+              run.stage(status);
+            });
+          }
+        },
+      );
+      activeApi = api;
+      run.stage('读取对话与附件');
       final query = contextMessages.lastWhere((m) => m.role == 'user').text;
       final resolved = await NativeServices.resolveAttachments(
         contextMessages,
         query,
       );
       if (!mounted || token != generation) return;
+      setState(() => run.stage('连接模型服务'));
+      var outputStarted = false;
       await for (final chunk in api.reply(resolved)) {
-        if (!mounted || token != generation) break;
-        setState(() => assistant.text += chunk);
+        if (!mounted || token != generation) return;
+        setState(() {
+          if (!outputStarted) {
+            run.stage('接收回复');
+            outputStarted = true;
+          }
+          assistant.text += chunk;
+        });
         bottom();
       }
+      completed = true;
+      run.finish();
     } catch (e) {
       if (mounted && token == generation) {
-        current.messages.remove(assistant);
-        setState(
-          () => error = e is TimeoutException
+        run.finish(status: 'failed');
+        if (assistant.text.isEmpty) assistant.text = '回复未完成。';
+        setState(() {
+          queuePaused = true;
+          error = e is TimeoutException
               ? '连接超时，请重试。'
               : e.toString().startsWith('Exception: ')
               ? e.toString().substring(11)
-              : '连接失败，请检查网络或 API 地址。',
-        );
+              : '连接失败，请检查网络或 API 地址。';
+        });
       }
     } finally {
-      api.close();
+      api?.close();
       if (mounted && token == generation) {
         setState(() => busy = false);
         activeApi = null;
+        activeAssistant = null;
         save();
+        if (completed && !queuePaused && current.queuedMessages.isNotEmpty) {
+          unawaited(dispatchQueued(current.queuedMessages.first));
+        }
       }
     }
   }
@@ -387,6 +475,12 @@ class _ChatPageState extends State<ChatPage> {
     }
     input.clear();
     final token = ++generation;
+    final contextMessages = List<ChatMessage>.of(current.messages);
+    final run = RunLog()..stage('准备文件生成');
+    final assistant = ChatMessage('assistant', '')..run = run;
+    activeAssistant = assistant;
+    current.messages.add(assistant);
+    if (current.queuedMessages.isEmpty) queuePaused = false;
     setState(() {
       busy = true;
       creatingDocument = true;
@@ -395,22 +489,35 @@ class _ChatPageState extends State<ChatPage> {
     save();
     await saveQueue;
     if (!mounted || token != generation) return;
-    final contextMessages = List<ChatMessage>.of(current.messages);
-    final assistant = ChatMessage('assistant', '');
-    current.messages.add(assistant);
-    final api = ChatApi(
-      endpoint,
-      apiKey,
-      model,
-      reasoningEffort: reasoningEffort,
-    );
-    activeApi = api;
+    ChatApi? api;
     try {
+      api = ChatApi(
+        endpoint,
+        apiKey,
+        model,
+        reasoningEffort: reasoningEffort,
+        client: widget.clientFactory?.call(),
+        onTool: (label) {
+          if (mounted && token == generation) {
+            setState(
+              () => run.addTool(switch (label) {
+                'search' || 'web_search' => '网页搜索',
+                'open_page' => '读取网页',
+                'find' => '页内查找',
+                _ => label,
+              }),
+            );
+          }
+        },
+      );
+      activeApi = api;
+      run.stage('读取文件资料');
       final resolved = await NativeServices.resolveAttachments(
         contextMessages,
         request,
       );
       if (!mounted || token != generation) return;
+      setState(() => run.stage('连接模型生成文件内容'));
       final buffer = StringBuffer();
       await for (final chunk in api.reply([
         ...resolved,
@@ -422,9 +529,11 @@ class _ChatPageState extends State<ChatPage> {
           throw const FormatException('模型返回内容过长，请减少篇幅。');
         }
       }
+      run.stage('校验文件内容');
       final spec = parseDocumentSpec(buffer.toString(), format);
       if (!mounted || token != generation) return;
       setState(() {
+        run.finish();
         assistant.document = spec;
         assistant.text =
             '已准备《${spec['title']}》的 ${format.toUpperCase()} 文件内容。点击下方按钮生成并保存。';
@@ -432,7 +541,9 @@ class _ChatPageState extends State<ChatPage> {
       bottom();
     } catch (e) {
       if (mounted && token == generation) {
-        current.messages.remove(assistant);
+        run.finish(status: 'failed');
+        assistant.text = '文件内容生成未完成。';
+        queuePaused = true;
         documentRetryRequest = request;
         documentRetryFormat = format;
         setState(
@@ -442,14 +553,20 @@ class _ChatPageState extends State<ChatPage> {
         );
       }
     } finally {
-      api.close();
+      api?.close();
       if (mounted && token == generation) {
         setState(() {
           busy = false;
           creatingDocument = false;
         });
         activeApi = null;
+        activeAssistant = null;
         save();
+        if (run.status == 'completed' &&
+            !queuePaused &&
+            current.queuedMessages.isNotEmpty) {
+          unawaited(dispatchQueued(current.queuedMessages.first));
+        }
       }
     }
   }
@@ -734,113 +851,147 @@ class _ChatPageState extends State<ChatPage> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 800),
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: current.messages.isEmpty
-                                  ? emptyState(colors)
-                                  : ListView.builder(
-                                      controller: scroll,
-                                      keyboardDismissBehavior:
-                                          ScrollViewKeyboardDismissBehavior
-                                              .onDrag,
-                                      padding: const EdgeInsets.fromLTRB(
-                                        20,
-                                        24,
-                                        20,
-                                        24,
+                  child: LayoutBuilder(
+                    builder: (context, viewport) => Column(
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: current.messages.isEmpty
+                                    ? emptyState(colors)
+                                    : ListView.builder(
+                                        controller: scroll,
+                                        keyboardDismissBehavior:
+                                            ScrollViewKeyboardDismissBehavior
+                                                .onDrag,
+                                        padding: const EdgeInsets.fromLTRB(
+                                          20,
+                                          24,
+                                          20,
+                                          24,
+                                        ),
+                                        itemCount: current.messages.length,
+                                        itemBuilder: (context, index) =>
+                                            messageCard(
+                                              current.messages[index],
+                                              index,
+                                            ),
                                       ),
-                                      itemCount: current.messages.length,
-                                      itemBuilder: (context, index) =>
-                                          messageCard(
-                                            current.messages[index],
-                                            index,
-                                          ),
-                                    ),
-                            ),
-                            if (!followLatest && current.messages.isNotEmpty)
-                              Positioned(
-                                right: 16,
-                                bottom: 12,
-                                child: Material(
-                                  color: colors.surface,
-                                  elevation: 3,
-                                  shape: const CircleBorder(),
-                                  child: IconButton(
-                                    tooltip: '回到最新消息',
-                                    onPressed: () {
-                                      setState(() => followLatest = true);
-                                      bottom(force: true);
-                                    },
-                                    icon: const Icon(
-                                      Icons.arrow_downward_rounded,
+                              ),
+                              if (!followLatest && current.messages.isNotEmpty)
+                                Positioned(
+                                  right: 16,
+                                  bottom: 12,
+                                  child: Material(
+                                    color: colors.surface,
+                                    elevation: 3,
+                                    shape: const CircleBorder(),
+                                    child: IconButton(
+                                      tooltip: '回到最新消息',
+                                      onPressed: () {
+                                        setState(() => followLatest = true);
+                                        bottom(force: true);
+                                      },
+                                      icon: const Icon(
+                                        Icons.arrow_downward_rounded,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      if (error != null)
                         ConstrainedBox(
                           constraints: BoxConstraints(
-                            maxHeight: MediaQuery.sizeOf(context).height * .22,
+                            maxHeight: viewport.maxHeight * .75,
                           ),
                           child: SingleChildScrollView(
-                            child: Container(
-                              margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                              padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
-                              decoration: BoxDecoration(
-                                color: colors.errorContainer,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      error!,
-                                      style: TextStyle(
-                                        color: colors.onErrorContainer,
+                            reverse: true,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (error != null)
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight:
+                                          MediaQuery.sizeOf(context).height *
+                                          .22,
+                                    ),
+                                    child: SingleChildScrollView(
+                                      child: Container(
+                                        margin: const EdgeInsets.fromLTRB(
+                                          12,
+                                          0,
+                                          12,
+                                          8,
+                                        ),
+                                        padding: const EdgeInsets.fromLTRB(
+                                          14,
+                                          4,
+                                          4,
+                                          4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.errorContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                error!,
+                                                style: TextStyle(
+                                                  color:
+                                                      colors.onErrorContainer,
+                                                ),
+                                              ),
+                                            ),
+                                            TextButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () {
+                                                      if (!historyLoaded) {
+                                                        load();
+                                                      } else if (current
+                                                          .messages
+                                                          .isNotEmpty) {
+                                                        if (documentRetryRequest !=
+                                                            null) {
+                                                          createDocument();
+                                                        } else {
+                                                          send(retry: true);
+                                                        }
+                                                      } else {
+                                                        setState(
+                                                          () => error = null,
+                                                        );
+                                                      }
+                                                    },
+                                              child: Text(
+                                                !historyLoaded
+                                                    ? '重试读取'
+                                                    : current.messages.isEmpty
+                                                    ? '关闭'
+                                                    : '重试',
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  TextButton(
-                                    onPressed: busy
-                                        ? null
-                                        : () {
-                                            if (!historyLoaded) {
-                                              load();
-                                            } else if (current
-                                                .messages
-                                                .isNotEmpty) {
-                                              if (documentRetryRequest !=
-                                                  null) {
-                                                createDocument();
-                                              } else {
-                                                send(retry: true);
-                                              }
-                                            } else {
-                                              setState(() => error = null);
-                                            }
-                                          },
-                                    child: Text(
-                                      !historyLoaded
-                                          ? '重试读取'
-                                          : current.messages.isEmpty
-                                          ? '关闭'
-                                          : '重试',
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                if (current.queuedMessages.isNotEmpty)
+                                  queueCard(colors),
+                                composer(colors),
+                              ],
                             ),
                           ),
                         ),
-                      composer(colors),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -909,11 +1060,15 @@ class _ChatPageState extends State<ChatPage> {
               physics: const NeverScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
-                for (final c in conversations.where(
-                  (c) => c.title.toLowerCase().contains(
-                    conversationQuery.trim().toLowerCase(),
-                  ),
-                ))
+                for (final c
+                    in [
+                      ...conversations.where((c) => c.pinned),
+                      ...conversations.where((c) => !c.pinned),
+                    ].where(
+                      (c) => c.title.toLowerCase().contains(
+                        conversationQuery.trim().toLowerCase(),
+                      ),
+                    ))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: ListTile(
@@ -929,13 +1084,14 @@ class _ChatPageState extends State<ChatPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        '${c.messages.length} 条消息',
+                        '${c.pinned ? '已置顶 · ' : ''}${c.messages.length} 条消息',
                         style: const TextStyle(fontSize: 12),
                       ),
                       enabled: !busy && !picking,
                       onTap: () {
                         setState(() {
                           current = c;
+                          queuePaused = true;
                           pending = [];
                           input.clear();
                           error = null;
@@ -944,13 +1100,21 @@ class _ChatPageState extends State<ChatPage> {
                         Navigator.pop(context);
                         bottom(force: true);
                       },
-                      trailing: IconButton(
-                        tooltip: '删除对话',
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 20,
-                        ),
-                        onPressed: busy || picking ? null : () => deleteChat(c),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          conversationMenu(c),
+                          IconButton(
+                            tooltip: '删除对话',
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                            ),
+                            onPressed: busy || picking
+                                ? null
+                                : () => deleteChat(c),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -985,6 +1149,194 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ],
       ),
+    ),
+  );
+
+  Widget conversationMenu(Conversation conversation) => PopupMenuButton<String>(
+    tooltip: '会话操作',
+    enabled: !busy && !picking,
+    onSelected: (action) async {
+      if (action == 'pin') {
+        setState(() => conversation.pinned = !conversation.pinned);
+        save();
+      } else if (action == 'rename') {
+        final controller = TextEditingController(text: conversation.title);
+        final title = await showDialog<String>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('重命名对话'),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: '对话名称'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, controller.text.trim()),
+                child: const Text('保存'),
+              ),
+            ],
+          ),
+        );
+        // Dispose after the closing route has finished using its text field.
+        Future<void>.delayed(
+          const Duration(milliseconds: 400),
+          controller.dispose,
+        );
+        if (mounted && title != null && title.isNotEmpty) {
+          setState(() => conversation.title = title);
+          save();
+        }
+      } else {
+        try {
+          final result = await NativeServices.exportConversation(
+            conversation,
+            share: action == 'share',
+          );
+          if (result != null) {
+            notice(action == 'share' ? '已打开分享面板' : 'Markdown 已保存');
+          }
+        } catch (_) {
+          notice('导出失败，请重试。');
+        }
+      }
+    },
+    itemBuilder: (_) => [
+      PopupMenuItem(
+        value: 'pin',
+        child: Text(conversation.pinned ? '取消置顶' : '置顶对话'),
+      ),
+      const PopupMenuItem(value: 'rename', child: Text('重命名')),
+      const PopupMenuItem(value: 'export', child: Text('导出 Markdown')),
+      const PopupMenuItem(value: 'share', child: Text('分享对话')),
+    ],
+  );
+
+  Widget runCard(RunLog run) {
+    final label = switch (run.status) {
+      'completed' => '已完成',
+      'failed' => '未完成',
+      'stopped' => '已停止',
+      _ => '进行中',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        child: ExpansionTile(
+          key: ValueKey('${identityHashCode(run)}:${run.status}'),
+          dense: true,
+          title: Text('执行过程 · $label', style: const TextStyle(fontSize: 13)),
+          subtitle: Text(
+            run.status == 'running'
+                ? '按实际阶段更新 · ${run.toolCount} 次网页工具调用'
+                : '${(run.elapsedMs / 1000).toStringAsFixed(1)} 秒 · ${run.toolCount} 次网页工具调用',
+            style: const TextStyle(fontSize: 11),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final step in run.steps)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('• $step', style: const TextStyle(fontSize: 12)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget queueCard(ColorScheme colors) => Container(
+    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    decoration: BoxDecoration(
+      color: colors.surfaceContainerLow,
+      border: Border.all(color: colors.outlineVariant),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height < 450 ? 100 : 170,
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 14, right: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '待发送 · ${current.queuedMessages.length}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (queuePaused && !busy)
+                TextButton(
+                  onPressed: () => dispatchQueued(current.queuedMessages.first),
+                  child: const Text('继续队列'),
+                ),
+              if (!queuePaused || busy)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    queuePaused ? '已暂停' : '完成后依次发送',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: [
+              for (final message in current.queuedMessages)
+                Padding(
+                  padding: const EdgeInsets.only(left: 14, right: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          message.attachments.isEmpty
+                              ? message.text
+                              : '${message.text} · ${message.attachments.length} 个附件',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            dispatchQueued(message, interrupt: true),
+                        child: const Text('立即发送'),
+                      ),
+                      IconButton(
+                        tooltip: '移除待发送消息',
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () {
+                          setState(
+                            () => current.queuedMessages.remove(message),
+                          );
+                          save();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     ),
   );
 
@@ -1043,7 +1395,7 @@ class _ChatPageState extends State<ChatPage> {
             controller: input,
             minLines: 1,
             maxLines: MediaQuery.sizeOf(context).height < 450 ? 2 : 5,
-            enabled: !busy,
+            enabled: true,
             style: const TextStyle(fontSize: 16, height: 1.5),
             decoration: const InputDecoration(
               hintText: '输入消息…',
@@ -1131,18 +1483,24 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
                 const SizedBox(width: 4),
+                if (busy)
+                  IconButton(
+                    tooltip: '停止生成',
+                    onPressed: stop,
+                    icon: const Icon(Icons.stop_circle_outlined),
+                  ),
                 IconButton.filled(
-                  tooltip: busy ? '停止生成' : '发送消息',
+                  tooltip: busy ? '加入队列' : '发送消息',
                   onPressed: picking
                       ? null
-                      : busy
-                      ? stop
                       : () {
                           followLatest = true;
                           send();
                         },
                   icon: Icon(
-                    busy ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+                    busy
+                        ? Icons.playlist_add_rounded
+                        : Icons.arrow_upward_rounded,
                   ),
                 ),
               ],
@@ -1389,7 +1747,12 @@ class _ChatPageState extends State<ChatPage> {
                             ),
                           ),
                   ),
-                if (message.text.isEmpty)
+                if (message.text.isEmpty && message.run?.status == 'stopped')
+                  const Text('已停止生成。')
+                else if (message.text.isEmpty &&
+                    message.run?.status == 'failed')
+                  const Text('回复未完成。')
+                else if (message.text.isEmpty)
                   const SizedBox(
                     height: 18,
                     width: 18,
@@ -1418,6 +1781,7 @@ class _ChatPageState extends State<ChatPage> {
               ],
             ),
           ),
+          if (!user && message.run != null) runCard(message.run!),
           if (!user && message.document != null)
             Padding(
               padding: const EdgeInsets.only(top: 14),
@@ -1718,7 +2082,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'EZ Aliya',
-                  applicationVersion: '1.0.8',
+                  applicationVersion: '1.0.9',
                 ),
                 child: const Text('开源许可'),
               ),

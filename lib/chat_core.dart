@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'web_search.dart';
+import 'run_log.dart';
+export 'run_log.dart';
 
 const reasoningEfforts = <String, String>{
   '': '默认',
@@ -61,6 +63,7 @@ class Attachment {
 }
 
 class ChatMessage {
+  RunLog? run;
   Map<String, dynamic>? document;
   final String role;
   String text;
@@ -72,6 +75,7 @@ class ChatMessage {
     'text': text,
     'attachments': attachments.map((a) => a.toJson()).toList(),
     if (document != null) 'document': document,
+    if (run != null) 'run': run!.toJson(),
   };
   factory ChatMessage.fromJson(Map<String, dynamic> j) =>
       ChatMessage(
@@ -81,6 +85,9 @@ class ChatMessage {
               .map((a) => Attachment.fromJson(Map<String, dynamic>.from(a)))
               .toList(),
         )
+        ..run = j['run'] is Map
+            ? RunLog.fromJson(Map<String, dynamic>.from(j['run']))
+            : null
         ..document = j['document'] == null
             ? null
             : Map<String, dynamic>.from(j['document']);
@@ -96,7 +103,12 @@ class ChatMessage {
     final generated = document == null
         ? ''
         : '\n\n<generated_document>\n${jsonEncode(document)}\n</generated_document>';
-    final combined = text + docs + generated;
+    final partial = switch (run?.status) {
+      'failed' => '\n\n[此回答因请求失败而未完成，仅保留部分内容。]',
+      'stopped' => '\n\n[此回答已停止且未完成，仅保留部分内容。]',
+      _ => '',
+    };
+    final combined = text + docs + generated + partial;
     return {
       'role': role,
       'content': images.isEmpty
@@ -117,18 +129,32 @@ class ChatMessage {
 class Conversation {
   final String id;
   String title;
+  bool pinned;
   final List<ChatMessage> messages;
-  Conversation({String? id, this.title = '新对话', List<ChatMessage>? messages})
-    : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
-      messages = messages ?? [];
+  final List<ChatMessage> queuedMessages;
+  Conversation({
+    String? id,
+    this.title = '新对话',
+    List<ChatMessage>? messages,
+    this.pinned = false,
+    List<ChatMessage>? queuedMessages,
+  }) : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+       messages = messages ?? [],
+       queuedMessages = queuedMessages ?? [];
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
     'messages': messages.map((m) => m.toJson()).toList(),
+    'pinned': pinned,
+    'queued': queuedMessages.map((m) => m.toJson()).toList(),
   };
   factory Conversation.fromJson(Map<String, dynamic> j) => Conversation(
     id: j['id'],
     title: j['title'],
+    pinned: j['pinned'] == true,
+    queuedMessages: (j['queued'] as List? ?? [])
+        .map((m) => ChatMessage.fromJson(Map<String, dynamic>.from(m)))
+        .toList(),
     messages: (j['messages'] as List)
         .map((m) => ChatMessage.fromJson(Map<String, dynamic>.from(m)))
         .toList(),
@@ -142,6 +168,7 @@ class ChatApi {
   final String reasoningEffort;
   final bool webSearch;
   final void Function(String)? onWebStatus;
+  final void Function(String)? onTool;
   final http.Client client;
   ChatApi(
     String base,
@@ -151,6 +178,7 @@ class ChatApi {
     this.reasoningEffort = '',
     this.webSearch = false,
     this.onWebStatus,
+    this.onTool,
   }) : base = normalizeEndpoint(base),
        client = client ?? http.Client();
   void close() => client.close();
@@ -187,6 +215,7 @@ class ChatApi {
         effort: reasoningEffort,
         messages: messages.map((m) => m.toApi()).toList(),
         onStatus: onWebStatus,
+        onTool: onTool,
       );
       return;
     }

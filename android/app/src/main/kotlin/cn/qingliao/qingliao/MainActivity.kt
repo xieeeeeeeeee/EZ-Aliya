@@ -39,6 +39,35 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qingliao/native").setMethodCallHandler { call, result ->
+            if (call.method == "exportConversation") {
+                if (savePicker != null || picker != null) { result.error("busy", "已有文件等待选择或保存", null); return@setMethodCallHandler }
+                savePicker=result
+                executor.execute {
+                    try {
+                        val args=call.arguments as Map<*, *>
+                        val content=args["content"] as String
+                        val bytes=content.toByteArray(Charsets.UTF_8)
+                        require(bytes.size<=8*1024*1024) { "会话导出超过8MB，请分成较短会话" }
+                        val directory=File(cacheDir,"exports").apply {mkdirs()}
+                        directory.listFiles()?.filter {it.isFile && it.lastModified()<System.currentTimeMillis()-7L*24*60*60*1000}?.forEach {it.delete()}
+                        val file=File(directory,"${java.util.UUID.randomUUID()}.md").apply {writeBytes(bytes)}
+                        val title=(args["title"] as? String ?: "会话").replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"),"_").take(80)
+                        runOnUiThread {
+                            try {
+                                if(args["share"]==true) {
+                                    val uri=androidx.core.content.FileProvider.getUriForFile(this,"$packageName.sharedfiles",file,"$title.md")
+                                    val intent=Intent(Intent.ACTION_SEND).apply {type="text/markdown";putExtra(Intent.EXTRA_STREAM,uri);putExtra(Intent.EXTRA_SUBJECT,title);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);clipData=android.content.ClipData.newRawUri("会话",uri)}
+                                    startActivity(Intent.createChooser(intent,"分享会话"));savePicker=null;result.success(uri.toString())
+                                } else {
+                                    exportFile=file
+                                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {addCategory(Intent.CATEGORY_OPENABLE);type="text/markdown";putExtra(Intent.EXTRA_TITLE,"$title.md")},702)
+                                }
+                            } catch (_:Exception) {file.delete();exportFile=null;savePicker=null;result.error("export","无法打开导出或分享面板",null)}
+                        }
+                    } catch(e:Exception){runOnUiThread {savePicker=null;result.error("export",e.message ?: "导出失败",null)}}
+                }
+                return@setMethodCallHandler
+            }
             if (call.method == "saveDocument") {
                 if (savePicker != null || picker != null) { result.error("busy", "已有文件等待选择或保存", null); return@setMethodCallHandler }
                 savePicker = result
@@ -98,7 +127,12 @@ class MainActivity : FlutterActivity() {
                             retained.addAll(awaitingIndexes)
                             val history=org.json.JSONArray(File(filesDir,"history.json").let {if(it.exists()) it.readText() else "[]"})
                             for(i in 0 until history.length()) {
-                                val messages=history.getJSONObject(i).optJSONArray("messages") ?: continue
+                                val conversation=history.getJSONObject(i)
+                                val messages=org.json.JSONArray()
+                                for(key in listOf("messages","queued")) {
+                                    val source=conversation.optJSONArray(key) ?: continue
+                                    for(j in 0 until source.length()) messages.put(source.getJSONObject(j))
+                                }
                                 for(j in 0 until messages.length()) {
                                     val attachments=messages.getJSONObject(j).optJSONArray("attachments") ?: continue
                                     for(k in 0 until attachments.length()) attachments.getJSONObject(k).optString("documentId").takeIf {it.isNotEmpty()}?.let {retained.add(it)}

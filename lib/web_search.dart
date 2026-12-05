@@ -19,6 +19,7 @@ Stream<String> searchReply({
   required String effort,
   required List<Map<String, dynamic>> messages,
   void Function(String)? onStatus,
+  void Function(String)? onTool,
 }) async* {
   final input = messages.map((message) {
     final content = message['content'];
@@ -75,6 +76,43 @@ Stream<String> searchReply({
   final pending = StringBuffer();
   final raw = StringBuffer();
   var isSse = false;
+  final reportedTools = <String>{};
+  final fallbackIndexes = <int, String>{};
+  var nextOutputIndex = 0;
+  void reportTool(dynamic item, dynamic index) {
+    if (item is! Map ||
+        item['type'] != 'web_search_call' ||
+        item['status'] != 'completed') {
+      return;
+    }
+    final id = item['id'];
+    final key = id is String && id.isNotEmpty
+        ? 'id:$id'
+        : index is int
+        ? 'index:$index'
+        : 'unindexed';
+    // Index aliases also deduplicate providers that omit IDs in done events.
+    if (index is int) {
+      final previous = fallbackIndexes[index];
+      if (previous != null &&
+          (previous == key ||
+              previous.startsWith('index:') ||
+              key.startsWith('index:'))) {
+        return;
+      }
+      fallbackIndexes[index] = key;
+    }
+    if (!reportedTools.add(key)) return;
+    final action = item['action'];
+    final kind = action is Map ? action['type'] : null;
+    onTool?.call(switch (kind) {
+      'search' => 'search',
+      'open_page' => 'open_page',
+      'find' => 'find',
+      _ => 'web_search',
+    });
+  }
+
   final eventLines = <String>[];
   // Join SSE data lines and preserve UTF-8 split across arbitrary network chunks.
   await for (final line
@@ -108,9 +146,14 @@ Stream<String> searchReply({
     }
     if (type == 'response.output_item.done') {
       final item = event['item'];
+      final outputIndex = event['output_index'] is int
+          ? event['output_index'] as int
+          : nextOutputIndex;
+      if (outputIndex >= nextOutputIndex) nextOutputIndex = outputIndex + 1;
       if (item?['type'] == 'web_search_call' &&
           item?['status'] == 'completed') {
         searched = true;
+        reportTool(item, outputIndex);
         onStatus?.call('检索完成，正在生成回答…');
         if (pending.isNotEmpty) {
           emitted = true;
@@ -146,6 +189,9 @@ Stream<String> searchReply({
     throw Exception('联网回答未完成，请重试；没有保存不完整回答。');
   }
   final output = data['output'] as List? ?? [];
+  for (var i = 0; i < output.length; i++) {
+    reportTool(output[i], i);
+  }
   if (!output.any(
     (item) =>
         item['type'] == 'web_search_call' && item['status'] == 'completed',

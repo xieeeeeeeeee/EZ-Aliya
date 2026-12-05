@@ -1,4 +1,5 @@
 # 执行记录
+1.0.10：后台回复保护、通知停止/完成提醒、后台队列服务连续与定期保存；78项测试、analyze、正式构建/原签名、Android12后台完成/停止/两条串行队列及1.0.10覆盖升级通过。创建文件弹窗提前释放控件问题修复。锁屏硬件与Doze边界见verification.md；无电脑常驻依赖。
 1.0.1：修复思考强度缺失。增加默认/none/minimal/low/medium/high/xhigh/max；真实参数、持久化、聊天页入口和较长超时。20测试通过，静态检查无问题，真实API及Android12覆盖升级和xhigh恢复通过。
 用户已同意，独立新仓库 codex/qingliao-android 原地执行。
 接口 /models 和 /chat/completions 已真实验证。

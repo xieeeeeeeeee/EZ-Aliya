@@ -30,7 +30,7 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final input = TextEditingController();
   final scroll = ScrollController();
   List<Conversation> conversations = [];
@@ -57,11 +57,58 @@ class _ChatPageState extends State<ChatPage> {
   bool queuePaused = true;
   ChatMessage? activeAssistant;
   Future<void> saveQueue = Future.value();
+  String? backgroundReplyId;
+  Timer? backgroundCheckpoint;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NativeServices.backgroundEvents.setMethodCallHandler((call) async {
+      if (call.method != 'interrupted' || !mounted || !busy) return;
+      final args = call.arguments as Map;
+      if (args['id'] != backgroundReplyId) return;
+      stop();
+      if (args['reason'] == 'timeout') {
+        notice('后台运行已到系统或单次时限，已停止并保存当前内容。');
+      }
+    });
     scroll.addListener(trackScroll);
     load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (busy && state != AppLifecycleState.resumed) save();
+  }
+
+  Future<void> beginBackground(int token) async {
+    final id = '$token:${DateTime.now().microsecondsSinceEpoch}';
+    backgroundReplyId = id;
+    final protected = await NativeServices.beginBackgroundReply(id);
+    if (mounted && token == generation) {
+      if (!protected) notice('系统未允许后台保护，切换应用可能中断回复。');
+      backgroundCheckpoint?.cancel();
+      backgroundCheckpoint = Timer.periodic(const Duration(seconds: 3), (_) {
+        if (busy &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed) {
+          save();
+        }
+      });
+    }
+  }
+
+  void backgroundStage(String stage) {
+    final id = backgroundReplyId;
+    if (id != null) unawaited(NativeServices.updateBackgroundReply(id, stage));
+  }
+
+  Future<void> endBackground(String status) async {
+    backgroundCheckpoint?.cancel();
+    backgroundCheckpoint = null;
+    final id = backgroundReplyId;
+    backgroundReplyId = null;
+    if (id != null) await NativeServices.endBackgroundReply(id, status);
   }
 
   Future<void> load() async {
@@ -191,6 +238,7 @@ class _ChatPageState extends State<ChatPage> {
       queuePaused = true;
     });
     save();
+    unawaited(endBackground('stopped'));
   }
 
   void enqueueDraft() {
@@ -288,6 +336,7 @@ class _ChatPageState extends State<ChatPage> {
     });
     save();
     bottom();
+    await beginBackground(token);
     await saveQueue;
     if (!mounted || token != generation) return;
     ChatApi? api;
@@ -317,6 +366,7 @@ class _ChatPageState extends State<ChatPage> {
             setState(() {
               webStatus = status;
               run.stage(status);
+              backgroundStage(status);
             });
           }
         },
@@ -330,6 +380,7 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (!mounted || token != generation) return;
       setState(() => run.stage('连接模型服务'));
+      backgroundStage('正在思考，可切换应用或锁屏');
       var outputStarted = false;
       await for (final chunk in api.reply(resolved)) {
         if (!mounted || token != generation) return;
@@ -337,6 +388,7 @@ class _ChatPageState extends State<ChatPage> {
           if (!outputStarted) {
             run.stage('接收回复');
             outputStarted = true;
+            backgroundStage('正在接收回复');
           }
           assistant.text += chunk;
         });
@@ -366,6 +418,9 @@ class _ChatPageState extends State<ChatPage> {
         save();
         if (completed && !queuePaused && current.queuedMessages.isNotEmpty) {
           unawaited(dispatchQueued(current.queuedMessages.first));
+        } else {
+          await saveQueue;
+          if (mounted && token == generation) await endBackground(run.status);
         }
       }
     }
@@ -401,7 +456,7 @@ class _ChatPageState extends State<ChatPage> {
       text: input.text.isNotEmpty ? input.text : documentRetryRequest ?? '',
     );
     var format = preferredFormat ?? documentRetryFormat ?? 'pptx';
-    final accepted = await showDialog<bool>(
+    final dialogRoute = DialogRoute<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
@@ -451,8 +506,12 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
+    final accepted = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(dialogRoute);
     final request = requestController.text.trim();
-    requestController.dispose();
+    unawaited(dialogRoute.completed.then((_) => requestController.dispose()));
     if (accepted != true || !mounted) return;
     if (request.isEmpty) {
       notice('请填写文件内容要求。');
@@ -487,6 +546,7 @@ class _ChatPageState extends State<ChatPage> {
       error = null;
     });
     save();
+    await beginBackground(token);
     await saveQueue;
     if (!mounted || token != generation) return;
     ChatApi? api;
@@ -518,6 +578,7 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (!mounted || token != generation) return;
       setState(() => run.stage('连接模型生成文件内容'));
+      backgroundStage('正在生成文件内容，可切换应用或锁屏');
       final buffer = StringBuffer();
       await for (final chunk in api.reply([
         ...resolved,
@@ -566,6 +627,9 @@ class _ChatPageState extends State<ChatPage> {
             !queuePaused &&
             current.queuedMessages.isNotEmpty) {
           unawaited(dispatchQueued(current.queuedMessages.first));
+        } else {
+          await saveQueue;
+          if (mounted && token == generation) await endBackground(run.status);
         }
       }
     }
@@ -698,6 +762,9 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     generation++;
     activeApi?.close();
+    WidgetsBinding.instance.removeObserver(this);
+    NativeServices.backgroundEvents.setMethodCallHandler(null);
+    unawaited(endBackground('stopped'));
     input.dispose();
     scroll.dispose();
     super.dispose();
@@ -777,225 +844,237 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      key: scaffoldKey,
-      appBar: AppBar(
-        toolbarHeight: 64,
-        leading: IconButton(
-          tooltip: '打开会话',
-          onPressed: () => scaffoldKey.currentState?.openDrawer(),
-          icon: const Icon(Icons.menu_rounded),
-        ),
-        title: Tooltip(
-          message: '选择模型',
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: busy ? null : chooseModel,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'EZ Aliya',
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -.5,
+    return PopScope(
+      canPop: !busy,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop || !busy) return;
+        if (scaffoldKey.currentState?.isDrawerOpen ?? false) {
+          scaffoldKey.currentState?.closeDrawer();
+        } else {
+          unawaited(NativeServices.moveToBackground());
+        }
+      },
+      child: Scaffold(
+        key: scaffoldKey,
+        appBar: AppBar(
+          toolbarHeight: 64,
+          leading: IconButton(
+            tooltip: '打开会话',
+            onPressed: () => scaffoldKey.currentState?.openDrawer(),
+            icon: const Icon(Icons.menu_rounded),
+          ),
+          title: Tooltip(
+            message: '选择模型',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: busy ? null : chooseModel,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'EZ Aliya',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -.5,
+                            ),
                           ),
-                        ),
-                        Text(
-                          model,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.3,
-                            color: colors.onSurfaceVariant,
+                          Text(
+                            model,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.3,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-                ],
+                    const SizedBox(width: 4),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                  ],
+                ),
               ),
             ),
           ),
+          actions: [
+            IconButton(
+              tooltip: '新建对话',
+              onPressed: busy || picking ? null : newChat,
+              icon: const Icon(Icons.edit_square, size: 22),
+            ),
+            IconButton(
+              tooltip: '设置',
+              onPressed: busy ? null : settings,
+              icon: const Icon(Icons.tune_rounded, size: 22),
+            ),
+          ],
         ),
-        actions: [
-          IconButton(
-            tooltip: '新建对话',
-            onPressed: busy || picking ? null : newChat,
-            icon: const Icon(Icons.edit_square, size: 22),
-          ),
-          IconButton(
-            tooltip: '设置',
-            onPressed: busy ? null : settings,
-            icon: const Icon(Icons.tune_rounded, size: 22),
-          ),
-        ],
-      ),
-      drawer: conversationDrawer(colors),
-      body: !ready
-          ? const Center(child: CircularProgressIndicator())
-          : SafeArea(
-              top: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 800),
-                  child: LayoutBuilder(
-                    builder: (context, viewport) => Column(
-                      children: [
-                        Expanded(
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: current.messages.isEmpty
-                                    ? emptyState(colors)
-                                    : ListView.builder(
-                                        controller: scroll,
-                                        keyboardDismissBehavior:
-                                            ScrollViewKeyboardDismissBehavior
-                                                .onDrag,
-                                        padding: const EdgeInsets.fromLTRB(
-                                          20,
-                                          24,
-                                          20,
-                                          24,
-                                        ),
-                                        itemCount: current.messages.length,
-                                        itemBuilder: (context, index) =>
-                                            messageCard(
-                                              current.messages[index],
-                                              index,
-                                            ),
-                                      ),
-                              ),
-                              if (!followLatest && current.messages.isNotEmpty)
-                                Positioned(
-                                  right: 16,
-                                  bottom: 12,
-                                  child: Material(
-                                    color: colors.surface,
-                                    elevation: 3,
-                                    shape: const CircleBorder(),
-                                    child: IconButton(
-                                      tooltip: '回到最新消息',
-                                      onPressed: () {
-                                        setState(() => followLatest = true);
-                                        bottom(force: true);
-                                      },
-                                      icon: const Icon(
-                                        Icons.arrow_downward_rounded,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: viewport.maxHeight * .75,
-                          ),
-                          child: SingleChildScrollView(
-                            reverse: true,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
+        drawer: conversationDrawer(colors),
+        body: !ready
+            ? const Center(child: CircularProgressIndicator())
+            : SafeArea(
+                top: false,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 800),
+                    child: LayoutBuilder(
+                      builder: (context, viewport) => Column(
+                        children: [
+                          Expanded(
+                            child: Stack(
                               children: [
-                                if (error != null)
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight:
-                                          MediaQuery.sizeOf(context).height *
-                                          .22,
-                                    ),
-                                    child: SingleChildScrollView(
-                                      child: Container(
-                                        margin: const EdgeInsets.fromLTRB(
-                                          12,
-                                          0,
-                                          12,
-                                          8,
-                                        ),
-                                        padding: const EdgeInsets.fromLTRB(
-                                          14,
-                                          4,
-                                          4,
-                                          4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: colors.errorContainer,
-                                          borderRadius: BorderRadius.circular(
-                                            16,
+                                Positioned.fill(
+                                  child: current.messages.isEmpty
+                                      ? emptyState(colors)
+                                      : ListView.builder(
+                                          controller: scroll,
+                                          keyboardDismissBehavior:
+                                              ScrollViewKeyboardDismissBehavior
+                                                  .onDrag,
+                                          padding: const EdgeInsets.fromLTRB(
+                                            20,
+                                            24,
+                                            20,
+                                            24,
                                           ),
+                                          itemCount: current.messages.length,
+                                          itemBuilder: (context, index) =>
+                                              messageCard(
+                                                current.messages[index],
+                                                index,
+                                              ),
                                         ),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                error!,
-                                                style: TextStyle(
-                                                  color:
-                                                      colors.onErrorContainer,
-                                                ),
-                                              ),
-                                            ),
-                                            TextButton(
-                                              onPressed: busy
-                                                  ? null
-                                                  : () {
-                                                      if (!historyLoaded) {
-                                                        load();
-                                                      } else if (current
-                                                          .messages
-                                                          .isNotEmpty) {
-                                                        if (documentRetryRequest !=
-                                                            null) {
-                                                          createDocument();
-                                                        } else {
-                                                          send(retry: true);
-                                                        }
-                                                      } else {
-                                                        setState(
-                                                          () => error = null,
-                                                        );
-                                                      }
-                                                    },
-                                              child: Text(
-                                                !historyLoaded
-                                                    ? '重试读取'
-                                                    : current.messages.isEmpty
-                                                    ? '关闭'
-                                                    : '重试',
-                                              ),
-                                            ),
-                                          ],
+                                ),
+                                if (!followLatest &&
+                                    current.messages.isNotEmpty)
+                                  Positioned(
+                                    right: 16,
+                                    bottom: 12,
+                                    child: Material(
+                                      color: colors.surface,
+                                      elevation: 3,
+                                      shape: const CircleBorder(),
+                                      child: IconButton(
+                                        tooltip: '回到最新消息',
+                                        onPressed: () {
+                                          setState(() => followLatest = true);
+                                          bottom(force: true);
+                                        },
+                                        icon: const Icon(
+                                          Icons.arrow_downward_rounded,
                                         ),
                                       ),
                                     ),
                                   ),
-                                if (current.queuedMessages.isNotEmpty)
-                                  queueCard(colors),
-                                composer(colors),
                               ],
                             ),
                           ),
-                        ),
-                      ],
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: viewport.maxHeight * .75,
+                            ),
+                            child: SingleChildScrollView(
+                              reverse: true,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (error != null)
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxHeight:
+                                            MediaQuery.sizeOf(context).height *
+                                            .22,
+                                      ),
+                                      child: SingleChildScrollView(
+                                        child: Container(
+                                          margin: const EdgeInsets.fromLTRB(
+                                            12,
+                                            0,
+                                            12,
+                                            8,
+                                          ),
+                                          padding: const EdgeInsets.fromLTRB(
+                                            14,
+                                            4,
+                                            4,
+                                            4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: colors.errorContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  error!,
+                                                  style: TextStyle(
+                                                    color:
+                                                        colors.onErrorContainer,
+                                                  ),
+                                                ),
+                                              ),
+                                              TextButton(
+                                                onPressed: busy
+                                                    ? null
+                                                    : () {
+                                                        if (!historyLoaded) {
+                                                          load();
+                                                        } else if (current
+                                                            .messages
+                                                            .isNotEmpty) {
+                                                          if (documentRetryRequest !=
+                                                              null) {
+                                                            createDocument();
+                                                          } else {
+                                                            send(retry: true);
+                                                          }
+                                                        } else {
+                                                          setState(
+                                                            () => error = null,
+                                                          );
+                                                        }
+                                                      },
+                                                child: Text(
+                                                  !historyLoaded
+                                                      ? '重试读取'
+                                                      : current.messages.isEmpty
+                                                      ? '关闭'
+                                                      : '重试',
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (current.queuedMessages.isNotEmpty)
+                                    queueCard(colors),
+                                  composer(colors),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
+      ),
     );
   }
 
@@ -2072,6 +2151,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               const SizedBox(height: 32),
+              const Text('后台思考', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              const Text(
+                '发送后可切换应用或锁屏，通知栏可停止，完成后通知提醒。请允许通知；如系统限制后台运行，可在手机电池设置中允许本应用后台活动。清理任务、强行停止或断网仍可能中断；单次后台保护最长30分钟。文件内容准备好后，回到应用选择保存位置。',
+              ),
+              const SizedBox(height: 24),
               const Text('文件说明', style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
               const Text(
@@ -2082,7 +2167,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'EZ Aliya',
-                  applicationVersion: '1.0.9',
+                  applicationVersion: '1.0.10',
                 ),
                 child: const Text('开源许可'),
               ),

@@ -4,6 +4,57 @@ import 'chat_core.dart';
 import 'conversation_export.dart';
 
 class NativeServices {
+  static const backgroundEvents = MethodChannel('qingliao/background');
+
+  static Future<void> moveToBackground() async {
+    try {
+      await channel.invokeMethod('moveToBackground');
+    } on MissingPluginException {
+      // Only Android has a task to move into the background.
+    } on PlatformException {
+      // Keep the current page if Android refuses the operation.
+    }
+  }
+
+  static Future<bool> beginBackgroundReply(String id) async {
+    try {
+      return await channel.invokeMethod<bool>('beginBackgroundReply', {
+            'id': id,
+          }) !=
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  static Future<void> updateBackgroundReply(String id, String stage) async {
+    try {
+      await channel.invokeMethod('updateBackgroundReply', {
+        'id': id,
+        'stage': stage,
+      });
+    } on MissingPluginException {
+      // Other platforms have no Android service.
+    } on PlatformException {
+      // The OS may already have stopped the service.
+    }
+  }
+
+  static Future<void> endBackgroundReply(String id, String status) async {
+    try {
+      await channel.invokeMethod('endBackgroundReply', {
+        'id': id,
+        'status': status,
+      });
+    } on MissingPluginException {
+      // Other platforms have no Android service.
+    } on PlatformException {
+      // Cleanup is idempotent if the OS already stopped the service.
+    }
+  }
+
   static Future<String?> exportConversation(
     Conversation conversation, {
     bool share = false,

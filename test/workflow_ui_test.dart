@@ -100,6 +100,7 @@ void main() {
     WidgetTester tester, {
     String history = '[]',
     void Function(MethodCall)? observe,
+    bool backgroundAllowed = true,
   }) async {
     SharedPreferences.setMockInitialValues({'web_search': false});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -109,6 +110,7 @@ void main() {
           observe?.call(call);
           if (call.method == 'readKey') return 'test-key';
           if (call.method == 'readHistory') return history;
+          if (call.method == 'beginBackgroundReply') return backgroundAllowed;
           return null;
         });
     final client = PendingReply();
@@ -129,6 +131,165 @@ void main() {
     );
     await flush(tester);
   }
+
+  testWidgets('paused reply is persisted before background protection ends', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    final client = await start(tester, observe: calls.add);
+    await draft(tester, '后台处理');
+    expect(
+      calls.where((c) => c.method == 'beginBackgroundReply'),
+      hasLength(1),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    client.complete(0, '后台完成的结果');
+    await flush(tester);
+    final end = calls.lastWhere((c) => c.method == 'endBackgroundReply');
+    expect((end.arguments as Map)['status'], 'completed');
+    final saved = calls.lastWhere((c) => c.method == 'saveHistory');
+    expect(saved.arguments as String, contains('后台完成的结果'));
+    expect(calls.indexOf(saved), lessThan(calls.indexOf(end)));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('后台完成的结果'), findsOneWidget);
+  });
+
+  testWidgets('background queue handoff keeps protection until final reply', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    final client = await start(tester, observe: calls.add);
+    await draft(tester, '第一条');
+    await draft(tester, '第二条');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    client.complete(0);
+    await flush(tester);
+    expect(client.requests, hasLength(2));
+    expect(calls.where((c) => c.method == 'endBackgroundReply'), isEmpty);
+    expect(
+      calls.where((c) => c.method == 'beginBackgroundReply'),
+      hasLength(2),
+    );
+    client.complete(1);
+    await flush(tester);
+    expect(calls.where((c) => c.method == 'endBackgroundReply'), hasLength(1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('notification stop cancels matching request and pauses queue', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    final client = await start(tester, observe: calls.add);
+    await draft(tester, '当前处理');
+    await draft(tester, '待处理');
+    final args =
+        calls.singleWhere((c) => c.method == 'beginBackgroundReply').arguments
+            as Map;
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'qingliao/background',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('interrupted', {'id': args['id'], 'reason': 'stopped'}),
+      ),
+      (_) {},
+    );
+    await flush(tester);
+    client.complete(0, '过期结果');
+    await flush(tester);
+    await tester.pumpAndSettle();
+    expect(client.requests, hasLength(1));
+    expect(find.text('继续队列'), findsOneWidget);
+    expect(find.text('过期结果'), findsNothing);
+    expect(find.text('执行过程 · 已停止'), findsOneWidget);
+  });
+
+  testWidgets('stale notification cannot cancel replacement request', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    final client = await start(tester, observe: calls.add);
+    await draft(tester, '原请求');
+    final oldId =
+        (calls.singleWhere((c) => c.method == 'beginBackgroundReply').arguments
+            as Map)['id'];
+    await draft(tester, '新请求');
+    await tester.tap(find.text('立即发送'));
+    await flush(tester);
+    tester.binding.channelBuffers.push(
+      'qingliao/background',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('interrupted', {'id': oldId, 'reason': 'stopped'}),
+      ),
+      (_) {},
+    );
+    await flush(tester);
+    client.complete(1, '新请求已完成');
+    client.complete(0, '旧请求输出');
+    await flush(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('新请求已完成'), findsOneWidget);
+    expect(find.text('旧请求输出'), findsNothing);
+    final ends = calls.where((c) => c.method == 'endBackgroundReply').toList();
+    expect(ends, hasLength(2));
+    expect((ends.last.arguments as Map)['status'], 'completed');
+    expect((ends.last.arguments as Map)['id'], isNot(oldId));
+  });
+
+  testWidgets('background denial keeps foreground chat usable with a warning', (
+    tester,
+  ) async {
+    final client = await start(tester, backgroundAllowed: false);
+    await draft(tester, '前台继续');
+    expect(client.requests, hasLength(1));
+    expect(find.text('系统未允许后台保护，切换应用可能中断回复。'), findsOneWidget);
+    client.complete(0, '正常答复');
+    await flush(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('正常答复'), findsOneWidget);
+  });
+
+  testWidgets('file content generation also holds background protection', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    final client = await start(tester, observe: calls.add);
+    await tester.tap(find.byTooltip('创建文件'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '内容要求'), '生成一份背景报告');
+    await tester.tap(find.text('生成文件'));
+    await flush(tester);
+    expect(
+      calls.where((c) => c.method == 'beginBackgroundReply'),
+      hasLength(1),
+    );
+    client.complete(
+      0,
+      jsonEncode({
+        'title': '报告',
+        'sections': [
+          {'heading': '背景', 'body': '正文内容'},
+        ],
+      }),
+    );
+    await flush(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已准备《报告》'), findsOneWidget);
+    expect(
+      (calls.lastWhere((c) => c.method == 'endBackgroundReply').arguments
+          as Map)['status'],
+      'completed',
+    );
+  });
 
   testWidgets(
     'busy composer queues separately then sends serially after success',

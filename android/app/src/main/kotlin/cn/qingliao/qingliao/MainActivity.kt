@@ -30,6 +30,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 
 class MainActivity : FlutterActivity() {
+    private var backgroundEvents: MethodChannel? = null
     private val executor = Executors.newSingleThreadExecutor()
     private var picker: MethodChannel.Result? = null
     private var savePicker: MethodChannel.Result? = null
@@ -38,7 +39,33 @@ class MainActivity : FlutterActivity() {
     private val awaitingIndexes = mutableSetOf<String>()
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        backgroundEvents = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qingliao/background")
+        BackgroundReplyService.onInterrupted = { id, reason ->
+            backgroundEvents?.invokeMethod("interrupted", mapOf("id" to id, "reason" to reason))
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qingliao/native").setMethodCallHandler { call, result ->
+            if (call.method in listOf("beginBackgroundReply", "updateBackgroundReply", "endBackgroundReply", "moveToBackground")) {
+                try {
+                    val args = call.arguments as? Map<*, *>
+                    when (call.method) {
+                        "beginBackgroundReply" -> {
+                            BackgroundReplyService.begin(this, args?.get("id") as String)
+                            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                val preferences = getSharedPreferences("background-notifications", MODE_PRIVATE)
+                                if (!preferences.getBoolean("asked", false)) {
+                                    preferences.edit().putBoolean("asked", true).apply()
+                                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 810)
+                                }
+                            }
+                        }
+                        "updateBackgroundReply" -> BackgroundReplyService.update(args?.get("id") as String, args["stage"] as String)
+                        "endBackgroundReply" -> BackgroundReplyService.finish(args?.get("id") as String, args["status"] as String)
+                        "moveToBackground" -> moveTaskToBack(true)
+                    }
+                    result.success(true)
+                } catch (_: Exception) { result.error("background", "系统未允许后台运行", null) }
+                return@setMethodCallHandler
+            }
             if (call.method == "exportConversation") {
                 if (savePicker != null || picker != null) { result.error("busy", "已有文件等待选择或保存", null); return@setMethodCallHandler }
                 savePicker=result
@@ -154,6 +181,21 @@ class MainActivity : FlutterActivity() {
                 } catch (e: Exception) { runOnUiThread { result.error("storage", if(call.method == "resolveDocument") e.message ?: "索引读取失败" else "本机加密或存储操作失败，请检查可用空间后重试", null) } }
             }
         }
+    }
+    override fun onResume() {
+        super.onResume()
+        BackgroundReplyService.appVisible = true
+    }
+    override fun onPause() {
+        BackgroundReplyService.appVisible = false
+        super.onPause()
+    }
+    override fun onDestroy() {
+        // FlutterActivity owns this engine: do not leave a notification after its destruction.
+        BackgroundReplyService.onInterrupted = null
+        backgroundEvents = null
+        stopService(Intent(this, BackgroundReplyService::class.java))
+        super.onDestroy()
     }
     @Deprecated("Uses platform file picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

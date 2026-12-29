@@ -65,6 +65,13 @@ class NativeServices {
   });
   static Future<void> openUrl(String url) =>
       channel.invokeMethod('openUrl', url);
+  static Future<String?> exportTable(String csv) =>
+      channel.invokeMethod<String>('exportConversation', {
+        'title': 'EZ Aliya 表格',
+        'content': csv,
+        'format': 'csv',
+        'share': false,
+      });
   static const channel = MethodChannel('qingliao/native');
   static Future<void> pruneIndexes(List<String> retained) async {
     try {

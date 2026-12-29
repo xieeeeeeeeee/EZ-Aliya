@@ -32,7 +32,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final input = TextEditingController();
-  final scroll = ScrollController();
+  final scroll = ScrollController(keepScrollOffset: false);
   List<Conversation> conversations = [];
   Conversation current = Conversation();
   List<Attachment> pending = [];
@@ -176,7 +176,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void trackScroll() {
     if (!scroll.hasClients) return;
-    final nearBottom = scroll.position.extentAfter < 120;
+    final nearBottom = scroll.position.extentBefore < 120;
     if (followLatest != nearBottom) setState(() => followLatest = nearBottom);
   }
 
@@ -184,7 +184,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (!force && !followLatest) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (scroll.hasClients && (force || followLatest)) {
-        scroll.jumpTo(scroll.position.maxScrollExtent);
+        scroll.jumpTo(scroll.position.minScrollExtent);
       }
     });
   }
@@ -752,6 +752,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           current = conversations.isEmpty
               ? Conversation()
               : conversations.first;
+          followLatest = true;
         }
       });
       save();
@@ -938,7 +939,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   child: current.messages.isEmpty
                                       ? emptyState(colors)
                                       : ListView.builder(
+                                          key: ValueKey(current.id),
                                           controller: scroll,
+                                          reverse: true,
                                           keyboardDismissBehavior:
                                               ScrollViewKeyboardDismissBehavior
                                                   .onDrag,
@@ -949,11 +952,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                             24,
                                           ),
                                           itemCount: current.messages.length,
-                                          itemBuilder: (context, index) =>
-                                              messageCard(
-                                                current.messages[index],
-                                                index,
+                                          findChildIndexCallback: (key) {
+                                            final messageIndex = current
+                                                .messages
+                                                .indexOf(
+                                                  (key as ObjectKey).value
+                                                      as ChatMessage,
+                                                );
+                                            return messageIndex < 0
+                                                ? null
+                                                : current.messages.length -
+                                                      1 -
+                                                      messageIndex;
+                                          },
+                                          itemBuilder: (context, index) {
+                                            final messageIndex =
+                                                current.messages.length -
+                                                1 -
+                                                index;
+                                            final message =
+                                                current.messages[messageIndex];
+                                            return KeyedSubtree(
+                                              key: ObjectKey(message),
+                                              child: messageCard(
+                                                message,
+                                                messageIndex,
                                               ),
+                                            );
+                                          },
                                         ),
                                 ),
                                 if (!followLatest &&
@@ -2167,7 +2193,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'EZ Aliya',
-                  applicationVersion: '1.0.10',
+                  applicationVersion: '1.0.11',
                 ),
                 child: const Text('开源许可'),
               ),

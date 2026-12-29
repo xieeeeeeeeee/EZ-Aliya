@@ -73,21 +73,23 @@ class MainActivity : FlutterActivity() {
                     try {
                         val args=call.arguments as Map<*, *>
                         val content=args["content"] as String
-                        val bytes=content.toByteArray(Charsets.UTF_8)
-                        require(bytes.size<=8*1024*1024) { "会话导出超过8MB，请分成较短会话" }
+                        val extension = if (args["format"] == "csv") "csv" else "md"
+                        val mime = if (extension == "csv") "text/csv" else "text/markdown"
+                        val bytes = (if (extension == "csv") "\uFEFF$content" else content).toByteArray(Charsets.UTF_8)
+                        require(bytes.size<=8*1024*1024) { "导出超过8MB，请分段保存" }
                         val directory=File(cacheDir,"exports").apply {mkdirs()}
                         directory.listFiles()?.filter {it.isFile && it.lastModified()<System.currentTimeMillis()-7L*24*60*60*1000}?.forEach {it.delete()}
-                        val file=File(directory,"${java.util.UUID.randomUUID()}.md").apply {writeBytes(bytes)}
+                        val file=File(directory,"${java.util.UUID.randomUUID()}.$extension").apply {writeBytes(bytes)}
                         val title=(args["title"] as? String ?: "会话").replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"),"_").take(80)
                         runOnUiThread {
                             try {
                                 if(args["share"]==true) {
-                                    val uri=androidx.core.content.FileProvider.getUriForFile(this,"$packageName.sharedfiles",file,"$title.md")
-                                    val intent=Intent(Intent.ACTION_SEND).apply {type="text/markdown";putExtra(Intent.EXTRA_STREAM,uri);putExtra(Intent.EXTRA_SUBJECT,title);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);clipData=android.content.ClipData.newRawUri("会话",uri)}
+                                    val uri=androidx.core.content.FileProvider.getUriForFile(this,"$packageName.sharedfiles",file,"$title.$extension")
+                                    val intent=Intent(Intent.ACTION_SEND).apply {type=mime;putExtra(Intent.EXTRA_STREAM,uri);putExtra(Intent.EXTRA_SUBJECT,title);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);clipData=android.content.ClipData.newRawUri("会话",uri)}
                                     startActivity(Intent.createChooser(intent,"分享会话"));savePicker=null;result.success(uri.toString())
                                 } else {
                                     exportFile=file
-                                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {addCategory(Intent.CATEGORY_OPENABLE);type="text/markdown";putExtra(Intent.EXTRA_TITLE,"$title.md")},702)
+                                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {addCategory(Intent.CATEGORY_OPENABLE);type=mime;putExtra(Intent.EXTRA_TITLE,"$title.$extension")},702)
                                 }
                             } catch (_:Exception) {file.delete();exportFile=null;savePicker=null;result.error("export","无法打开导出或分享面板",null)}
                         }

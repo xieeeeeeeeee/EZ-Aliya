@@ -112,4 +112,62 @@ void main() {
       expect(find.textContaining('阅读标记19'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'mixed-height history starts at the end of a long last reply and switching chats resets to latest',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final messages = [
+        for (var i = 0; i < 40; i++)
+          {
+            'role': 'user',
+            'text': i % 2 == 0
+                ? '短消息 $i'
+                : List.filled(16, '长消息 $i 这是一段历史内容。').join('\n'),
+          },
+        {
+          'role': 'assistant',
+          'text':
+              '${List.generate(28, (i) => '段落 $i：${List.filled(5, '用于检查高度变化。').join()}').join('\n\n')}\n\n最终回复标记',
+        },
+      ];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('qingliao/native'),
+            (call) async => call.method == 'readHistory'
+                ? jsonEncode([
+                    {'id': 'mixed', 'title': '混合历史', 'messages': messages},
+                    {
+                      'id': 'next',
+                      'title': '另一条历史',
+                      'messages': [
+                        ...messages.take(39),
+                        {'role': 'assistant', 'text': '另一个最新标记'},
+                      ],
+                    },
+                  ])
+                : null,
+          );
+      await tester.pumpWidget(const QingliaoApp());
+      await tester.pumpAndSettle();
+      expect(
+        find.text('最终回复标记', findRichText: true).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, 450));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('回到最新消息'), findsOneWidget);
+      await tester.tap(find.byTooltip('打开会话'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('另一条历史'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('另一个最新标记', findRichText: true).hitTestable(),
+        findsOneWidget,
+      );
+    },
+  );
 }

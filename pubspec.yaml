@@ -1,7 +1,7 @@
 name: qingliao
 description: Private Android AI chat and document assistant.
 publish_to: none
-version: 1.0.11+12
+version: 1.0.12+13
 environment:
   sdk: ^3.12.0
 dependencies:
@@ -12,9 +12,21 @@ dependencies:
   flutter_markdown_plus: ^1.0.9
   flutter_math_fork: ^0.7.4
   markdown: ^7.3.1
+  flutter_svg: ^2.5.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 flutter:
   uses-material-design: true
+  assets:
+    - assets/lucide/
+    - assets/fonts/Inter-OFL.txt
+    - assets/fonts/JetBrainsMono-OFL.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono.ttf

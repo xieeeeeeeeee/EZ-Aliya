@@ -102,6 +102,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('numeric column values line up on the right edge', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: FormattedMessage(
+            data: '|结果|时间|\n|---|---|\n|已完成|4.02|\n|待确认|109.40|',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final short = tester.getRect(find.text('4.02', findRichText: true));
+    final long = tester.getRect(find.text('109.40', findRichText: true));
+    expect(long.width, greaterThan(short.width));
+    expect(short.right, closeTo(long.right, .1));
+  });
+
   testWidgets('Chinese bold closes next to punctuation and following prose', (
     tester,
   ) async {

@@ -1,102 +1,143 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-/// Paper surfaces and a restrained rose accent shared by both appearances.
-ThemeData aliyaTheme(Brightness brightness) {
-  final dark = brightness == Brightness.dark;
-  final scheme =
-      ColorScheme.fromSeed(
-        seedColor: const Color(0xFFAD4268),
-        brightness: brightness,
-      ).copyWith(
-        primary: dark ? const Color(0xFFF0A5BD) : const Color(0xFFAD4268),
-        onPrimary: dark ? const Color(0xFF48192A) : Colors.white,
-        primaryContainer: dark
-            ? const Color(0xFF482733)
-            : const Color(0xFFFBEAF0),
-        onPrimaryContainer: dark
-            ? const Color(0xFFFFD8E5)
-            : const Color(0xFF70223F),
-        surface: dark ? const Color(0xFF171719) : Colors.white,
-        onSurface: dark ? const Color(0xFFEDEDEF) : const Color(0xFF232428),
-        onSurfaceVariant: dark
-            ? const Color(0xFFB7B5BC)
-            : const Color(0xFF68686F),
-        surfaceContainerLow: dark
-            ? const Color(0xFF202023)
-            : const Color(0xFFF7F7F8),
-        surfaceContainerHighest: dark
-            ? const Color(0xFF2C2C30)
-            : const Color(0xFFF1F2F4),
-        outlineVariant: dark
-            ? const Color(0xFF39393E)
-            : const Color(0xFFE8E8EC),
-      );
-  return ThemeData(
+import 'flagship_ui.dart';
+
+ThemeData aliyaTheme() {
+  final colors = const ColorScheme.dark(
+    primary: cleanWhite,
+    onPrimary: obsidian,
+    primaryContainer: selectedSurface,
+    onPrimaryContainer: ink,
+    secondary: secondaryInk,
+    onSecondary: obsidian,
+    secondaryContainer: selectedSurface,
+    onSecondaryContainer: ink,
+    surface: obsidian,
+    onSurface: ink,
+    onSurfaceVariant: secondaryInk,
+    surfaceContainerLowest: obsidian,
+    surfaceContainerLow: surfaceOne,
+    surfaceContainer: surfaceOne,
+    surfaceContainerHigh: surfaceTwo,
+    surfaceContainerHighest: selectedSurface,
+    outline: Color(0x30FFFFFF),
+    outlineVariant: fineLine,
+    error: Color(0xFFE2AAA8),
+    errorContainer: surfaceTwo,
+    onErrorContainer: ink,
+  );
+  final rounded = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(16),
+    side: const BorderSide(color: fineLine),
+  );
+  final inputBorder = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(16),
+    borderSide: const BorderSide(color: fineLine),
+  );
+  final theme = ThemeData(
     useMaterial3: true,
-    brightness: brightness,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: scheme.surface,
-    textTheme: ThemeData(brightness: brightness).textTheme
-        .apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface)
+    colorScheme: colors,
+    fontFamily: 'Inter',
+    fontFamilyFallback: const ['PingFang SC', 'Noto Sans SC', 'sans-serif'],
+  );
+  return theme.copyWith(
+    scaffoldBackgroundColor: obsidian,
+    textTheme: theme.textTheme
+        .apply(bodyColor: ink, displayColor: ink)
         .copyWith(
-          bodyLarge: TextStyle(
-            fontSize: 16,
-            height: 1.6,
-            color: scheme.onSurface,
+          bodyLarge: theme.textTheme.bodyLarge!.copyWith(
+            fontSize: 15.5,
+            height: 1.7,
+            color: ink,
           ),
-          bodyMedium: TextStyle(
-            fontSize: 16,
-            height: 1.6,
-            color: scheme.onSurface,
+          bodyMedium: theme.textTheme.bodyMedium!.copyWith(
+            fontSize: 15.5,
+            height: 1.7,
+            color: ink,
           ),
         ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
-      foregroundColor: scheme.onSurface,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: obsidian,
+      foregroundColor: ink,
+      surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      centerTitle: false,
-      titleSpacing: 0,
-    ),
-    iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        tapTargetSize: MaterialTapTargetSize.padded,
+      toolbarHeight: 52,
+      systemOverlayStyle: SystemUiOverlayStyle.light,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Inter',
+        fontFamilyFallback: ['Noto Sans SC', 'sans-serif'],
+        color: ink,
+        fontSize: 15,
+        fontWeight: FontWeight.w500,
+        letterSpacing: -.3,
       ),
     ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+    iconTheme: const IconThemeData(size: 19, color: secondaryInk),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        foregroundColor: secondaryInk,
+        minimumSize: const Size(44, 44),
+        overlayColor: cleanWhite,
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+      style: FilledButton.styleFrom(
+        backgroundColor: cleanWhite,
+        foregroundColor: obsidian,
+      ),
     ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-    ),
+    dividerTheme: const DividerThemeData(color: fineLine, thickness: 1),
     chipTheme: ChipThemeData(
-      backgroundColor: scheme.surfaceContainerLow,
-      selectedColor: scheme.primaryContainer,
-      side: BorderSide.none,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      backgroundColor: surfaceOne,
+      selectedColor: selectedSurface,
+      side: const BorderSide(color: fineLine),
+      shape: const StadiumBorder(),
+      labelStyle: const TextStyle(fontSize: 12, color: secondaryInk),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: scheme.surfaceContainerLow,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: scheme.outlineVariant),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: scheme.outlineVariant),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: scheme.primary),
+      fillColor: surfaceOne,
+      hintStyle: const TextStyle(color: mutedInk),
+      border: inputBorder,
+      enabledBorder: inputBorder,
+      focusedBorder: inputBorder.copyWith(
+        borderSide: const BorderSide(color: Color(0x38FFFFFF)),
       ),
     ),
-    drawerTheme: DrawerThemeData(backgroundColor: scheme.surface),
-    dividerTheme: DividerThemeData(color: scheme.outlineVariant, thickness: 1),
+    dialogTheme: DialogThemeData(
+      backgroundColor: surfaceOne,
+      surfaceTintColor: Colors.transparent,
+      shape: rounded,
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: surfaceOne,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: fineLine),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: surfaceTwo,
+      surfaceTintColor: Colors.transparent,
+      shape: rounded,
+    ),
+    drawerTheme: const DrawerThemeData(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      backgroundColor: surfaceTwo,
+      contentTextStyle: TextStyle(color: ink),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(10)),
+        side: BorderSide(color: fineLine),
+      ),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(color: ice),
   );
 }

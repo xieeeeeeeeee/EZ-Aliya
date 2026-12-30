@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 import 'app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'formatted_message.dart';
+import 'flagship_ui.dart';
 import 'document_creation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chat_core.dart';
@@ -17,8 +19,8 @@ class QingliaoApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'EZ Aliya',
     debugShowCheckedModeBanner: false,
-    theme: aliyaTheme(Brightness.light),
-    darkTheme: aliyaTheme(Brightness.dark),
+    theme: aliyaTheme(),
+    themeMode: ThemeMode.dark,
     home: const ChatPage(),
   );
 }
@@ -50,6 +52,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool historyLoaded = false;
   String? error;
   String conversationQuery = '';
+  bool drawerOpen = false;
   bool followLatest = true;
   final scaffoldKey = GlobalKey<ScaffoldState>();
   ChatApi? activeApi;
@@ -704,19 +707,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final selected = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: Text('选择模型')),
-            ...models.map(
-              (m) => ListTile(
-                title: Text(m),
-                trailing: m == model ? const Icon(Icons.check) : null,
-                onTap: () => Navigator.pop(context, m),
+      backgroundColor: Colors.transparent,
+      sheetAnimationStyle: AnimationStyle(
+        duration: uiMotion(context),
+        reverseDuration: uiMotion(context),
+      ),
+      builder: (context) => GlassSurface(
+        child: SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const ListTile(title: Text('选择模型')),
+              ...models.map(
+                (m) => ListTile(
+                  title: Text(m, style: mono.copyWith(fontSize: 13)),
+                  trailing: m == model
+                      ? const LineIcon('check', size: 17, color: ink)
+                      : null,
+                  onTap: () => Navigator.pop(context, m),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -857,411 +869,642 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       },
       child: Scaffold(
         key: scaffoldKey,
+        extendBodyBehindAppBar: true,
+        drawerScrimColor: const Color(0x8C000000),
+        onDrawerChanged: (open) {
+          if (drawerOpen != open) setState(() => drawerOpen = open);
+        },
         appBar: AppBar(
-          toolbarHeight: 64,
-          leading: IconButton(
-            tooltip: '打开会话',
-            onPressed: () => scaffoldKey.currentState?.openDrawer(),
-            icon: const Icon(Icons.menu_rounded),
+          backgroundColor: Colors.transparent,
+          flexibleSpace: ClipRect(
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0, .60, 1],
+                    colors: [obsidian, obsidian, Colors.transparent],
+                  ),
+                ),
+              ),
+            ),
           ),
-          title: Tooltip(
-            message: '选择模型',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: busy ? null : chooseModel,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'EZ Aliya',
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -.5,
-                            ),
-                          ),
-                          Text(
-                            model,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.3,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+          toolbarHeight: 52,
+          leadingWidth: 54,
+          leading: ChromeButton(
+            tooltip: '打开会话',
+            icon: 'menu',
+            onPressed: () => scaffoldKey.currentState?.openDrawer(),
+          ),
+          title: PressScale(
+            enabled: !busy,
+            child: Tooltip(
+              message: '选择模型',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: busy ? null : chooseModel,
+                child: SizedBox(
+                  height: 44,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'EZ Aliya',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: -.3,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-                  ],
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 7),
+                        child: Text(
+                          '/',
+                          style: TextStyle(color: mutedInk, fontSize: 12),
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          model,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: mono.copyWith(
+                            color: secondaryInk,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      const LineIcon('chevron-down', size: 13),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
           actions: [
-            IconButton(
+            ChromeButton(
               tooltip: '新建对话',
+              icon: 'square-pen',
               onPressed: busy || picking ? null : newChat,
-              icon: const Icon(Icons.edit_square, size: 22),
             ),
-            IconButton(
+            ChromeButton(
               tooltip: '设置',
+              icon: 'sliders-horizontal',
               onPressed: busy ? null : settings,
-              icon: const Icon(Icons.tune_rounded, size: 22),
             ),
+            const SizedBox(width: 4),
           ],
         ),
-        drawer: conversationDrawer(colors),
+        drawer: conversationDrawer(),
         body: !ready
             ? const Center(child: CircularProgressIndicator())
             : SafeArea(
                 top: false,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 800),
-                    child: LayoutBuilder(
-                      builder: (context, viewport) => Column(
-                        children: [
-                          Expanded(
-                            child: Stack(
-                              children: [
-                                Positioned.fill(
-                                  child: current.messages.isEmpty
-                                      ? emptyState(colors)
-                                      : ListView.builder(
-                                          key: ValueKey(current.id),
-                                          controller: scroll,
-                                          reverse: true,
-                                          keyboardDismissBehavior:
-                                              ScrollViewKeyboardDismissBehavior
-                                                  .onDrag,
-                                          padding: const EdgeInsets.fromLTRB(
-                                            20,
-                                            24,
-                                            20,
-                                            24,
-                                          ),
-                                          itemCount: current.messages.length,
-                                          findChildIndexCallback: (key) {
-                                            final messageIndex = current
-                                                .messages
-                                                .indexOf(
-                                                  (key as ObjectKey).value
-                                                      as ChatMessage,
-                                                );
-                                            return messageIndex < 0
-                                                ? null
-                                                : current.messages.length -
-                                                      1 -
-                                                      messageIndex;
-                                          },
-                                          itemBuilder: (context, index) {
-                                            final messageIndex =
-                                                current.messages.length -
-                                                1 -
-                                                index;
-                                            final message =
-                                                current.messages[messageIndex];
-                                            return KeyedSubtree(
-                                              key: ObjectKey(message),
-                                              child: messageCard(
-                                                message,
-                                                messageIndex,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 800),
+                        child: LayoutBuilder(
+                          builder: (context, viewport) => Column(
+                            children: [
+                              Expanded(
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: current.messages.isEmpty
+                                          ? Padding(
+                                              padding: EdgeInsets.only(
+                                                top: MediaQuery.paddingOf(
+                                                  context,
+                                                ).top,
                                               ),
-                                            );
-                                          },
-                                        ),
-                                ),
-                                if (!followLatest &&
-                                    current.messages.isNotEmpty)
-                                  Positioned(
-                                    right: 16,
-                                    bottom: 12,
-                                    child: Material(
-                                      color: colors.surface,
-                                      elevation: 3,
-                                      shape: const CircleBorder(),
-                                      child: IconButton(
-                                        tooltip: '回到最新消息',
-                                        onPressed: () {
-                                          setState(() => followLatest = true);
-                                          bottom(force: true);
-                                        },
-                                        icon: const Icon(
-                                          Icons.arrow_downward_rounded,
-                                        ),
-                                      ),
+                                              child: emptyState(colors),
+                                            )
+                                          : ListView.builder(
+                                              key: ValueKey(current.id),
+                                              controller: scroll,
+                                              reverse: true,
+                                              keyboardDismissBehavior:
+                                                  ScrollViewKeyboardDismissBehavior
+                                                      .onDrag,
+                                              padding: EdgeInsets.fromLTRB(
+                                                18,
+                                                MediaQuery.paddingOf(
+                                                      context,
+                                                    ).top +
+                                                    14,
+                                                18,
+                                                10,
+                                              ),
+                                              itemCount:
+                                                  current.messages.length,
+                                              findChildIndexCallback: (key) {
+                                                final messageIndex = current
+                                                    .messages
+                                                    .indexOf(
+                                                      (key as ObjectKey).value
+                                                          as ChatMessage,
+                                                    );
+                                                return messageIndex < 0
+                                                    ? null
+                                                    : current.messages.length -
+                                                          1 -
+                                                          messageIndex;
+                                              },
+                                              itemBuilder: (context, index) {
+                                                final messageIndex =
+                                                    current.messages.length -
+                                                    1 -
+                                                    index;
+                                                final message = current
+                                                    .messages[messageIndex];
+                                                return KeyedSubtree(
+                                                  key: ObjectKey(message),
+                                                  child: messageCard(
+                                                    message,
+                                                    messageIndex,
+                                                  ),
+                                                );
+                                              },
+                                            ),
                                     ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: viewport.maxHeight * .75,
-                            ),
-                            child: SingleChildScrollView(
-                              reverse: true,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (error != null)
-                                    ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxHeight:
-                                            MediaQuery.sizeOf(context).height *
-                                            .22,
-                                      ),
-                                      child: SingleChildScrollView(
-                                        child: Container(
-                                          margin: const EdgeInsets.fromLTRB(
-                                            12,
-                                            0,
-                                            12,
-                                            8,
-                                          ),
-                                          padding: const EdgeInsets.fromLTRB(
-                                            14,
-                                            4,
-                                            4,
-                                            4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: colors.errorContainer,
-                                            borderRadius: BorderRadius.circular(
-                                              16,
+                                    if (current.messages.isNotEmpty)
+                                      const Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        height: 18,
+                                        child: IgnorePointer(
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                begin: Alignment.topCenter,
+                                                end: Alignment.bottomCenter,
+                                                colors: [
+                                                  Color(0x0009090B),
+                                                  obsidian,
+                                                ],
+                                              ),
                                             ),
                                           ),
-                                          child: Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  error!,
-                                                  style: TextStyle(
-                                                    color:
-                                                        colors.onErrorContainer,
-                                                  ),
-                                                ),
-                                              ),
-                                              TextButton(
-                                                onPressed: busy
-                                                    ? null
-                                                    : () {
-                                                        if (!historyLoaded) {
-                                                          load();
-                                                        } else if (current
-                                                            .messages
-                                                            .isNotEmpty) {
-                                                          if (documentRetryRequest !=
-                                                              null) {
-                                                            createDocument();
-                                                          } else {
-                                                            send(retry: true);
-                                                          }
-                                                        } else {
-                                                          setState(
-                                                            () => error = null,
-                                                          );
-                                                        }
-                                                      },
-                                                child: Text(
-                                                  !historyLoaded
-                                                      ? '重试读取'
-                                                      : current.messages.isEmpty
-                                                      ? '关闭'
-                                                      : '重试',
-                                                ),
-                                              ),
-                                            ],
+                                        ),
+                                      ),
+                                    if (!followLatest &&
+                                        current.messages.isNotEmpty)
+                                      Positioned(
+                                        right: 16,
+                                        bottom: 12,
+                                        child: GlassSurface(
+                                          radius: 999,
+                                          shadow: true,
+                                          child: ChromeButton(
+                                            tooltip: '回到最新消息',
+                                            icon: 'arrow-down',
+                                            onPressed: () {
+                                              setState(
+                                                () => followLatest = true,
+                                              );
+                                              bottom(force: true);
+                                            },
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  if (current.queuedMessages.isNotEmpty)
-                                    queueCard(colors),
-                                  composer(colors),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: viewport.maxHeight * .75,
+                                ),
+                                child: SingleChildScrollView(
+                                  reverse: true,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (error != null)
+                                        ConstrainedBox(
+                                          constraints: BoxConstraints(
+                                            maxHeight:
+                                                MediaQuery.sizeOf(
+                                                  context,
+                                                ).height *
+                                                .22,
+                                          ),
+                                          child: SingleChildScrollView(
+                                            child: Container(
+                                              margin: const EdgeInsets.fromLTRB(
+                                                12,
+                                                0,
+                                                12,
+                                                8,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                    14,
+                                                    4,
+                                                    4,
+                                                    4,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: colors.errorContainer,
+                                                borderRadius:
+                                                    BorderRadius.circular(16),
+                                              ),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      error!,
+                                                      style: TextStyle(
+                                                        color: colors
+                                                            .onErrorContainer,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  TextButton(
+                                                    onPressed: busy
+                                                        ? null
+                                                        : () {
+                                                            if (!historyLoaded) {
+                                                              load();
+                                                            } else if (current
+                                                                .messages
+                                                                .isNotEmpty) {
+                                                              if (documentRetryRequest !=
+                                                                  null) {
+                                                                createDocument();
+                                                              } else {
+                                                                send(
+                                                                  retry: true,
+                                                                );
+                                                              }
+                                                            } else {
+                                                              setState(
+                                                                () => error =
+                                                                    null,
+                                                              );
+                                                            }
+                                                          },
+                                                    child: Text(
+                                                      !historyLoaded
+                                                          ? '重试读取'
+                                                          : current
+                                                                .messages
+                                                                .isEmpty
+                                                          ? '关闭'
+                                                          : '重试',
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (current.queuedMessages.isNotEmpty)
+                                        queueCard(colors),
+                                      composer(colors),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    IgnorePointer(
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: drawerOpen ? 6 : 0),
+                        duration: uiMotion(context),
+                        curve: flagshipCurve,
+                        builder: (context, sigma, _) => sigma == 0
+                            ? const SizedBox.shrink()
+                            : ClipRect(
+                                child: BackdropFilter(
+                                  filter: ui.ImageFilter.blur(
+                                    sigmaX: sigma,
+                                    sigmaY: sigma,
+                                  ),
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
       ),
     );
   }
 
-  Widget conversationDrawer(ColorScheme colors) => Drawer(
-    child: SafeArea(
-      child: ListView(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 16, 16),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome_rounded,
-                  color: colors.primary,
-                  size: 24,
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    '你的对话',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '关闭会话',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
+  String conversationPeriod(Conversation conversation) {
+    if (conversation.pinned) return '已置顶';
+    final micros = int.tryParse(conversation.id);
+    if (micros == null || micros < 0 || micros > 8640000000000000000) {
+      return '更早';
+    }
+    final created = DateTime.fromMicrosecondsSinceEpoch(micros);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (!created.isBefore(today)) return '今天';
+    return created.isBefore(DateTime(now.year, now.month, now.day - 6))
+        ? '更早'
+        : '近 7 天';
+  }
+
+  Widget conversationDrawer() {
+    final search = conversationQuery.trim().toLowerCase();
+    final groups = <String, List<Conversation>>{
+      '已置顶': [],
+      '今天': [],
+      '近 7 天': [],
+      '更早': [],
+    };
+    for (final conversation in conversations) {
+      if (conversation.title.toLowerCase().contains(search)) {
+        groups[conversationPeriod(conversation)]!.add(conversation);
+      }
+    }
+    return Drawer(
+      width: (MediaQuery.sizeOf(context).width * .86)
+          .clamp(220, 360)
+          .toDouble(),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(24)),
+      ),
+      child: GlassSurface(
+        radius: 0,
+        outline: false,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: const BoxDecoration(
+            border: Border(right: BorderSide(color: Color(0x14FFFFFF))),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: FilledButton.icon(
-              onPressed: busy || picking
-                  ? null
-                  : () {
-                      Navigator.pop(context);
-                      newChat();
-                    },
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('新建对话'),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              decoration: const InputDecoration(
-                hintText: '搜索对话',
-                prefixIcon: Icon(Icons.search_rounded),
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-              ),
-              onChanged: (value) => setState(() => conversationQuery = value),
-            ),
-          ),
-          SizedBox(
-            child: ListView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final c
-                    in [
-                      ...conversations.where((c) => c.pinned),
-                      ...conversations.where((c) => !c.pinned),
-                    ].where(
-                      (c) => c.title.toLowerCase().contains(
-                        conversationQuery.trim().toLowerCase(),
-                      ),
-                    ))
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, viewport) => Column(
+                children: [
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: ListTile(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                    padding: const EdgeInsets.fromLTRB(14, 12, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 38,
+                            child: TextField(
+                              onChanged: (value) =>
+                                  setState(() => conversationQuery = value),
+                              style: const TextStyle(fontSize: 13, height: 1.2),
+                              textAlignVertical: TextAlignVertical.center,
+                              decoration: InputDecoration(
+                                hintText: '搜索对话',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.only(
+                                  right: 12,
+                                ),
+                                prefixIcon: const Center(
+                                  widthFactor: 1,
+                                  child: LineIcon('search', size: 14),
+                                ),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 32,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                  borderSide: const BorderSide(color: fineLine),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                  borderSide: const BorderSide(color: fineLine),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                  borderSide: const BorderSide(
+                                    color: Color(0x36FFFFFF),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        ChromeButton(
+                          tooltip: '新建对话',
+                          icon: 'square-pen',
+                          face: cleanWhite,
+                          color: obsidian,
+                          faceSize: 38,
+                          faceRadius: 10,
+                          onPressed: busy || picking
+                              ? null
+                              : () {
+                                  Navigator.pop(context);
+                                  newChat();
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                      children: [
+                        for (final group in groups.entries)
+                          if (group.value.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 13, 8, 6),
+                              child: Text(
+                                group.key,
+                                style: const TextStyle(
+                                  color: mutedInk,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: .55,
+                                ),
+                              ),
+                            ),
+                            for (final c in group.value) drawerConversation(c),
+                          ],
+                        if (groups.values.every((items) => items.isEmpty))
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              search.isEmpty ? '还没有对话' : '未找到对话',
+                              style: const TextStyle(
+                                color: secondaryInk,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (viewport.maxHeight > 155) ...[
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                      child: PressScale(
+                        enabled: !busy,
+                        child: Material(
+                          color: surfaceOne,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: const BorderSide(color: fineLine),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: busy
+                                ? null
+                                : () {
+                                    Navigator.pop(context);
+                                    settings();
+                                  },
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
+                                children: [
+                                  StatusDot(
+                                    apiKey.isNotEmpty
+                                        ? const Color(0xFF72AE92)
+                                        : mutedInk,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          '连接设置',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        Text(
+                                          apiKey.isEmpty
+                                              ? '等待配置'
+                                              : Uri.tryParse(endpoint)?.host ??
+                                                    '',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: mono.copyWith(
+                                            fontSize: 10,
+                                            color: secondaryInk,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const LineIcon(
+                                    'sliders-horizontal',
+                                    size: 17,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      selected: current == c,
-                      selectedTileColor: colors.primaryContainer,
-                      selectedColor: colors.onPrimaryContainer,
-                      title: Text(
-                        c.title,
-                        maxLines: 2,
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
+                      child: Text(
+                        '本地加密存储 · 直连自定义 API',
+                        style: TextStyle(fontSize: 11, color: mutedInk),
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      subtitle: Text(
-                        '${c.pinned ? '已置顶 · ' : ''}${c.messages.length} 条消息',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      enabled: !busy && !picking,
-                      onTap: () {
-                        setState(() {
-                          current = c;
-                          queuePaused = true;
-                          pending = [];
-                          input.clear();
-                          error = null;
-                          followLatest = true;
-                        });
-                        Navigator.pop(context);
-                        bottom(force: true);
-                      },
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          conversationMenu(c),
-                          IconButton(
-                            tooltip: '删除对话',
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 20,
-                            ),
-                            onPressed: busy || picking
-                                ? null
-                                : () => deleteChat(c),
-                          ),
-                        ],
-                      ),
                     ),
-                  ),
-                if (conversations.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      '从一个想法开始，你的对话会保存在这里',
-                      style: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                  ),
-              ],
+                  ],
+                ],
+              ),
             ),
           ),
-          const Divider(indent: 24, endIndent: 24),
-          ListTile(
-            leading: const Icon(Icons.tune_rounded),
-            title: const Text('连接设置'),
-            onTap: busy
-                ? null
-                : () {
-                    Navigator.pop(context);
-                    settings();
-                  },
+        ),
+      ),
+    );
+  }
+
+  Widget drawerConversation(Conversation c) => Padding(
+    key: ValueKey(c.id),
+    padding: const EdgeInsets.only(bottom: 3),
+    child: AnimatedContainer(
+      duration: uiMotion(context),
+      curve: flagshipCurve,
+      decoration: BoxDecoration(
+        color: current == c ? selectedSurface : Colors.transparent,
+        gradient: current == c
+            ? const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF2B2B33), selectedSurface],
+              )
+            : null,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: current == c ? fineLine : Colors.transparent),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          dense: true,
+          minTileHeight: 46,
+          contentPadding: const EdgeInsets.only(left: 10, right: 1),
+          horizontalTitleGap: 4,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-            child: Text(
-              '对话保存在此设备 · 发送内容将交给你配置的 API',
-              style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-            ),
+          selected: current == c,
+          selectedColor: ink,
+          title: Text(
+            c.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13),
           ),
-        ],
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${c.messages.length}',
+                style: mono.copyWith(fontSize: 10, color: mutedInk),
+              ),
+              conversationMenu(c),
+            ],
+          ),
+          enabled: !busy && !picking,
+          onTap: () {
+            setState(() {
+              current = c;
+              queuePaused = true;
+              pending = [];
+              input.clear();
+              error = null;
+              followLatest = true;
+            });
+            Navigator.pop(context);
+            bottom(force: true);
+          },
+        ),
       ),
     ),
   );
 
   Widget conversationMenu(Conversation conversation) => PopupMenuButton<String>(
     tooltip: '会话操作',
+    icon: const LineIcon('ellipsis', size: 17, color: secondaryInk),
     enabled: !busy && !picking,
     onSelected: (action) async {
-      if (action == 'pin') {
+      if (action == 'delete') {
+        await deleteChat(conversation);
+      } else if (action == 'pin') {
         setState(() => conversation.pinned = !conversation.pinned);
         save();
       } else if (action == 'rename') {
@@ -1319,44 +1562,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       const PopupMenuItem(value: 'rename', child: Text('重命名')),
       const PopupMenuItem(value: 'export', child: Text('导出 Markdown')),
       const PopupMenuItem(value: 'share', child: Text('分享对话')),
+      const PopupMenuDivider(),
+      const PopupMenuItem(value: 'delete', child: Text('删除对话')),
     ],
   );
-
-  Widget runCard(RunLog run) {
-    final label = switch (run.status) {
-      'completed' => '已完成',
-      'failed' => '未完成',
-      'stopped' => '已停止',
-      _ => '进行中',
-    };
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        child: ExpansionTile(
-          key: ValueKey('${identityHashCode(run)}:${run.status}'),
-          dense: true,
-          title: Text('执行过程 · $label', style: const TextStyle(fontSize: 13)),
-          subtitle: Text(
-            run.status == 'running'
-                ? '按实际阶段更新 · ${run.toolCount} 次网页工具调用'
-                : '${(run.elapsedMs / 1000).toStringAsFixed(1)} 秒 · ${run.toolCount} 次网页工具调用',
-            style: const TextStyle(fontSize: 11),
-          ),
-          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final step in run.steps)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text('• $step', style: const TextStyle(fontSize: 12)),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget queueCard(ColorScheme colors) => Container(
     margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1446,13 +1655,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   );
 
   Widget composer(ColorScheme colors) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: .65)),
-      ),
+    padding: const EdgeInsets.fromLTRB(14, 2, 14, 12),
+    child: GlassSurface(
+      shadow: true,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1496,16 +1701,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     .toList(),
               ),
             ),
+
           TextField(
             controller: input,
             minLines: 1,
             maxLines: MediaQuery.sizeOf(context).height < 450 ? 2 : 5,
-            enabled: true,
-            style: const TextStyle(fontSize: 16, height: 1.5),
+            style: const TextStyle(fontSize: 15.5, height: 1.55),
             decoration: const InputDecoration(
               hintText: '输入消息…',
               filled: false,
-              contentPadding: EdgeInsets.fromLTRB(18, 16, 18, 12),
+              contentPadding: EdgeInsets.fromLTRB(16, 12, 16, 4),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
@@ -1513,20 +1718,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             textInputAction: TextInputAction.newline,
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 8, 6),
+            padding: const EdgeInsets.fromLTRB(4, 0, 5, 4),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                IconButton(
+                ChromeButton(
                   tooltip: '添加文件',
+                  icon: 'plus',
                   onPressed: busy || picking ? null : showTools,
-                  icon: picking
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.add_rounded, size: 26),
                 ),
                 Expanded(
                   child: SingleChildScrollView(
@@ -1535,92 +1733,162 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       children: [
                         Tooltip(
                           message: '调整思考强度',
-                          child: TextButton.icon(
-                            onPressed: busy ? null : chooseReasoningEffort,
-                            style: TextButton.styleFrom(
-                              foregroundColor: reasoningEffort.isEmpty
-                                  ? colors.onSurfaceVariant
-                                  : colors.primary,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
+                          child: PressScale(
+                            enabled: !busy,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: busy ? null : chooseReasoningEffort,
+                              child: SizedBox(
+                                height: 44,
+                                child: Center(
+                                  child: AnimatedContainer(
+                                    height: 28,
+                                    duration: uiMotion(context),
+                                    curve: flagshipCurve,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: reasoningEffort.isEmpty
+                                            ? Colors.transparent
+                                            : fineLine,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        LineIcon(
+                                          'brain',
+                                          size: 15,
+                                          color: reasoningEffort.isEmpty
+                                              ? secondaryInk
+                                              : ice,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          '思考：${reasoningEfforts[reasoningEffort]}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: reasoningEffort.isEmpty
+                                                ? secondaryInk
+                                                : ink,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                            icon: const Icon(
-                              Icons.psychology_outlined,
-                              size: 18,
-                            ),
-                            label: Text(
-                              '思考：${reasoningEfforts[reasoningEffort]}',
-                              style: const TextStyle(fontSize: 12),
-                            ),
                           ),
                         ),
+                        const SizedBox(width: 3),
                         Tooltip(
                           message: '联网搜索',
-                          child: FilterChip(
-                            key: const ValueKey('web-search-toggle'),
-                            selected: webSearch,
-                            showCheckmark: false,
-                            avatar: Icon(
-                              Icons.language_rounded,
-                              size: 17,
-                              color: webSearch
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
+                          child: PressScale(
+                            enabled: !busy,
+                            child: FilterChip(
+                              key: const ValueKey('web-search-toggle'),
+                              selected: webSearch,
+                              showCheckmark: false,
+                              label: Text(
+                                '联网',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: webSearch ? ink : secondaryInk,
+                                ),
+                              ),
+                              avatar: LineIcon(
+                                'globe',
+                                size: 15,
+                                color: webSearch ? ice : secondaryInk,
+                              ),
+                              onSelected: busy ? null : toggleWeb,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.padded,
+                              visualDensity: const VisualDensity(
+                                vertical: -1,
+                                horizontal: -2,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                              ),
+                              labelPadding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              side: BorderSide(
+                                color: webSearch
+                                    ? fineLine
+                                    : Colors.transparent,
+                              ),
+                              backgroundColor: Colors.transparent,
+                              selectedColor: Colors.transparent,
+                              disabledColor: Colors.transparent,
+                              surfaceTintColor: Colors.transparent,
                             ),
-                            label: const Text(
-                              '联网',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                            onSelected: busy ? null : toggleWeb,
-                            materialTapTargetSize: MaterialTapTargetSize.padded,
                           ),
                         ),
-                        IconButton(
+                        ChromeButton(
                           tooltip: '创建文件',
+                          icon: 'file-plus',
+                          size: 17,
                           onPressed: busy || picking || savingDocument
                               ? null
                               : createDocument,
-                          icon: const Icon(Icons.note_add_outlined, size: 21),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                if (busy)
-                  IconButton(
-                    tooltip: '停止生成',
-                    onPressed: stop,
-                    icon: const Icon(Icons.stop_circle_outlined),
-                  ),
-                IconButton.filled(
-                  tooltip: busy ? '加入队列' : '发送消息',
-                  onPressed: picking
-                      ? null
-                      : () {
-                          followLatest = true;
-                          send();
-                        },
-                  icon: Icon(
-                    busy
-                        ? Icons.playlist_add_rounded
-                        : Icons.arrow_upward_rounded,
-                  ),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: input,
+                  builder: (context, value, _) {
+                    final hasDraft =
+                        value.text.trim().isNotEmpty || pending.isNotEmpty;
+                    void submit() {
+                      followLatest = true;
+                      send();
+                    }
+
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (busy)
+                          ChromeButton(
+                            tooltip: '加入队列',
+                            icon: 'list-plus',
+                            size: 17,
+                            color: hasDraft ? ink : secondaryInk,
+                            onPressed: picking ? null : submit,
+                          ),
+                        ChromeButton(
+                          tooltip: busy ? '停止生成' : '发送消息',
+                          icon: busy ? 'square' : 'arrow-up',
+                          size: busy ? 14 : 19,
+                          face: busy || hasDraft
+                              ? cleanWhite
+                              : const Color(0xFF27272F),
+                          color: busy || hasDraft ? obsidian : secondaryInk,
+                          onPressed: busy
+                              ? stop
+                              : picking
+                              ? null
+                              : submit,
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
           ),
           if (busy || picking)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              padding: const EdgeInsets.fromLTRB(15, 0, 15, 9),
               child: Row(
                 children: [
-                  const SizedBox(
-                    width: 10,
-                    height: 10,
-                    child: CircularProgressIndicator(strokeWidth: 1.5),
-                  ),
+                  const StatusDot(ice),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1631,10 +1899,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           : webSearch
                           ? webStatus
                           : '正在生成 · 可随时停止',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: colors.onSurfaceVariant,
-                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: secondaryInk),
                     ),
                   ),
                 ],
@@ -1659,12 +1926,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 height: 64,
                 decoration: BoxDecoration(
                   color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(23),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 32,
-                  color: colors.primary,
+                child: const Center(
+                  child: LineIcon('command', size: 26, color: ink),
                 ),
               ),
               const SizedBox(height: 22),
@@ -1680,7 +1945,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 10),
               Text(
-                '把复杂的事，慢慢聊清楚。',
+                '提问，或添加文件开始对话。',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
               ),
@@ -1768,13 +2033,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
             ),
           ),
+          if (!user && message.run != null)
+            ExecutionTrace(
+              key: ValueKey(message.run!.status),
+              run: message.run!,
+            ),
           Container(
             padding: user
                 ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
                 : EdgeInsets.zero,
             decoration: BoxDecoration(
               color: user ? colors.primaryContainer : Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1787,7 +2057,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(10),
                                 child: Image.memory(
                                   base64Decode(a.image!),
                                   height: 150,
@@ -1806,7 +2076,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             decoration: BoxDecoration(
                               color: colors.surface,
                               border: Border.all(color: colors.outlineVariant),
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(16),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -1886,7 +2156,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ],
             ),
           ),
-          if (!user && message.run != null) runCard(message.run!),
           if (!user && message.document != null)
             Padding(
               padding: const EdgeInsets.only(top: 14),
@@ -1896,7 +2165,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 decoration: BoxDecoration(
                   color: colors.surfaceContainerLow,
                   border: Border.all(color: colors.outlineVariant),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1941,26 +2210,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
-          if (!user && message.text.isNotEmpty && !busy)
+          if (!user && message.text.isNotEmpty && !busy) ...[
+            const SizedBox(height: 10),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
+                ChromeButton(
                   tooltip: '复制回复',
-                  icon: const Icon(Icons.copy_outlined, size: 18),
+                  icon: 'copy',
+                  color: const Color(0x73FFFFFF),
+                  size: 15,
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: message.text));
                     notice('回复已复制');
                   },
                 ),
                 if (index == current.messages.length - 1)
-                  IconButton(
+                  ChromeButton(
                     tooltip: '重新生成',
-                    icon: const Icon(Icons.refresh, size: 20),
+                    icon: 'rotate-ccw',
+                    color: const Color(0x73FFFFFF),
+                    size: 15,
                     onPressed: () => send(retry: true),
                   ),
               ],
             ),
+          ],
         ],
       ),
     );
@@ -2193,7 +2468,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'EZ Aliya',
-                  applicationVersion: '1.0.11',
+                  applicationVersion: '1.0.12',
                 ),
                 child: const Text('开源许可'),
               ),

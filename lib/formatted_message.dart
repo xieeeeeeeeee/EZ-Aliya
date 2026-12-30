@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'flagship_ui.dart';
 import 'platform_services.dart';
 
 // CommonMark rejects a closing emphasis delimiter after punctuation when the
@@ -182,39 +183,69 @@ Map<String, MarkdownElementBuilder> formulaBuilders() => {
 MarkdownStyleSheet messageStyle(BuildContext context) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
-  final body = theme.textTheme.bodyMedium!.copyWith(fontSize: 16, height: 1.6);
+  final body = theme.textTheme.bodyMedium!.copyWith(
+    fontSize: 15.5,
+    height: 1.7,
+  );
   return MarkdownStyleSheet.fromTheme(theme).copyWith(
     p: body,
-    h1: body.copyWith(fontSize: 23, height: 1.35, fontWeight: FontWeight.w700),
-    h2: body.copyWith(fontSize: 20, height: 1.4, fontWeight: FontWeight.w700),
-    h3: body.copyWith(fontSize: 18, height: 1.4, fontWeight: FontWeight.w600),
+    h1: body.copyWith(
+      fontSize: 23,
+      height: 1.35,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -.46,
+    ),
+    h2: body.copyWith(
+      fontSize: 20,
+      height: 1.4,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -.4,
+    ),
+    h3: body.copyWith(
+      fontSize: 18,
+      height: 1.4,
+      fontWeight: FontWeight.w600,
+      letterSpacing: -.36,
+    ),
     strong: const TextStyle(fontWeight: FontWeight.w700),
     a: body.copyWith(
       color: colors.primary,
       decoration: TextDecoration.underline,
     ),
-    blockSpacing: 12,
+    blockSpacing: 14,
     listIndent: 18,
-    code: body.copyWith(
-      fontFamily: 'monospace',
-      fontSize: 14,
-      backgroundColor: colors.surfaceContainerHighest,
-    ),
+    code: body
+        .merge(mono)
+        .copyWith(
+          fontSize: 14,
+          backgroundColor: colors.surfaceContainerHighest,
+        ),
     codeblockDecoration: BoxDecoration(
       color: colors.surfaceContainerLow,
       borderRadius: BorderRadius.circular(10),
     ),
     codeblockPadding: const EdgeInsets.all(12),
-    tableHead: body.copyWith(fontWeight: FontWeight.w700),
-    tableBody: body,
+    tableHead: body.copyWith(
+      fontSize: 12,
+      color: const Color(0xFF8E8E98),
+      fontWeight: FontWeight.w600,
+    ),
+    tableBody: body.copyWith(fontSize: 14, height: 1.55),
     tableHeadAlign: TextAlign.left,
     tableColumnWidth: const ReadableColumnWidth(),
     tableVerticalAlignment: TableCellVerticalAlignment.top,
-    tableCellsPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    tableHeadCellsDecoration: BoxDecoration(color: colors.surfaceContainerLow),
+    tableCellsPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    tableHeadCellsDecoration: BoxDecoration(
+      color: theme.brightness == Brightness.dark
+          ? const Color(0x08FFFFFF)
+          : const Color(0x08000000),
+    ),
     tableBorder: TableBorder(
-      horizontalInside: BorderSide(color: colors.outlineVariant),
-      verticalInside: BorderSide(color: colors.outlineVariant),
+      horizontalInside: BorderSide(
+        color: theme.brightness == Brightness.dark
+            ? const Color(0x0FFFFFFF)
+            : const Color(0x15000000),
+      ),
     ),
     tablePadding: const EdgeInsets.only(bottom: 5),
     tableScrollbarThumbVisibility: true,
@@ -306,19 +337,18 @@ class TableCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     return Container(
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(10)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ColoredBox(
-            color: colors.surfaceContainerHighest,
+            color: theme.brightness == Brightness.dark
+                ? surfaceOne
+                : const Color(0x0A000000),
             child: Row(
               children: [
                 const SizedBox(width: 12),
@@ -326,22 +356,25 @@ class TableCard extends StatelessWidget {
                   child: Text(
                     '表格',
                     style: TextStyle(
-                      color: colors.onSurfaceVariant,
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 12,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-                IconButton(
+                ChromeButton(
                   tooltip: '复制表格',
                   onPressed: () => copy(context),
-                  icon: const Icon(Icons.copy_outlined, size: 19),
+                  icon: 'copy',
+                  size: 15,
                 ),
-                IconButton(
+                ChromeButton(
                   tooltip: '下载 CSV 表格',
                   onPressed: () => download(context),
-                  icon: const Icon(Icons.download_outlined, size: 21),
+                  icon: 'download',
+                  size: 15,
                 ),
-                IconButton(
+                ChromeButton(
                   tooltip: '全屏查看表格',
                   onPressed: () => showDialog<void>(
                     context: context,
@@ -360,12 +393,12 @@ class TableCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  icon: const Icon(Icons.open_in_full, size: 19),
+                  icon: 'maximize-2',
+                  size: 15,
                 ),
               ],
             ),
           ),
-          Divider(height: 1, color: colors.outlineVariant),
           ParsedTable(table: table, onTapLink: onTapLink),
         ],
       ),
@@ -409,28 +442,68 @@ class _ParsedTableState extends State<ParsedTable>
   void parse() {
     clearRecognizers();
     final style = messageStyle(context);
-    final colors = Theme.of(context).colorScheme;
+    final sections = widget.table.children!.whereType<md.Element>();
+    final bodyRows = [
+      for (final section in sections.where((section) => section.tag == 'tbody'))
+        for (final row in section.children!.whereType<md.Element>())
+          row.children!.whereType<md.Element>().toList(),
+    ];
+    final numericColumns = <int>{};
+    final columnCount = bodyRows.fold(
+      0,
+      (count, row) => math.max(count, row.length),
+    );
+    for (var column = 0; column < columnCount; column++) {
+      final values = bodyRows
+          .where((row) => column < row.length)
+          .map((row) => row[column].textContent.trim())
+          .where(
+            (value) =>
+                value.isNotEmpty && !const {'—', '–', '-'}.contains(value),
+          );
+      if (values.isNotEmpty && values.every(_numericValue.hasMatch)) {
+        numericColumns.add(column);
+      }
+    }
     rows = [
-      for (final section in widget.table.children!.whereType<md.Element>())
+      for (final section in sections)
         for (final row in section.children!.whereType<md.Element>())
           TableRow(
             decoration: section.tag == 'thead'
-                ? BoxDecoration(color: colors.surfaceContainerLow)
+                ? style.tableHeadCellsDecoration
                 : null,
             children: [
-              for (final cell in row.children!.whereType<md.Element>())
-                buildCell(cell, style),
+              for (final (index, cell)
+                  in row.children!.whereType<md.Element>().indexed)
+                buildCell(cell, style, numeric: numericColumns.contains(index)),
             ],
           ),
     ];
   }
 
-  Widget buildCell(md.Element cell, MarkdownStyleSheet style) {
+  static final _numericValue = RegExp(
+    r'^(?:[+\-−]\s*)?(?:[¥￥$€£]\s*)?(?:(?:\d{1,3}(?:[,，]\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+\-]?\d+|\s*[%％‰])?$',
+  );
+
+  Widget buildCell(
+    md.Element cell,
+    MarkdownStyleSheet style, {
+    required bool numeric,
+  }) {
     final header = cell.tag == 'th';
+    final textStyle = (header ? style.tableHead : style.tableBody)!;
+    final alignment = switch (numeric ? 'right' : cell.attributes['align']) {
+      'center' => WrapAlignment.center,
+      'right' => WrapAlignment.end,
+      _ => WrapAlignment.start,
+    };
     final children = MarkdownBuilder(
       delegate: this,
       selectable: true,
-      styleSheet: style.copyWith(p: header ? style.tableHead : style.tableBody),
+      styleSheet: style.copyWith(
+        p: numeric && !header ? textStyle.merge(mono) : textStyle,
+        textAlign: alignment,
+      ),
       imageDirectory: null,
       imageBuilder: (_, _, _) => const Text('[远程图片已省略]'),
       checkboxBuilder: null,
@@ -440,14 +513,10 @@ class _ParsedTableState extends State<ParsedTable>
       listItemCrossAxisAlignment: MarkdownListItemCrossAxisAlignment.start,
     ).build([md.Element('p', cell.children)]);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: style.tableCellsPadding!,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: switch (cell.attributes['align']) {
-          'center' => CrossAxisAlignment.center,
-          'right' => CrossAxisAlignment.end,
-          _ => CrossAxisAlignment.start,
-        },
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
       ),
     );
@@ -473,12 +542,18 @@ class _ParsedTableState extends State<ParsedTable>
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Scrollbar(
+    builder: (context, constraints) => RawScrollbar(
       controller: scroll,
       thumbVisibility: true,
+      thickness: 2,
+      radius: const Radius.circular(999),
+      thumbColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0x52FFFFFF)
+          : const Color(0x52000000),
       child: SingleChildScrollView(
         controller: scroll,
         scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(bottom: 5),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minWidth: constraints.hasBoundedWidth ? constraints.maxWidth : 0,

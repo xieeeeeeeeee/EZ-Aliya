@@ -80,6 +80,47 @@ void main() {
     expect(find.text('上传附件'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('restored activity opens above the reply without hiding it', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('qingliao/native'),
+          (call) async => call.method == 'readHistory'
+              ? jsonEncode([
+                  {
+                    'id': 'trace',
+                    'title': '执行过程示例',
+                    'messages': [
+                      {
+                        'role': 'assistant',
+                        'text': '最终回答',
+                        'run': {
+                          'elapsedMs': 109400,
+                          'toolCount': 1,
+                          'status': 'completed',
+                          'steps': ['完成网页检索'],
+                        },
+                      },
+                    ],
+                  },
+                ])
+              : null,
+        );
+    await tester.pumpWidget(const QingliaoApp());
+    await tester.pumpAndSettle();
+    final trace = find.text('执行过程 · 已完成');
+    final reply = find.text('最终回答', findRichText: true);
+    expect(tester.getTopLeft(trace).dy, lessThan(tester.getTopLeft(reply).dy));
+    expect(find.textContaining('109.4s · 1 次网页检索'), findsOneWidget);
+    expect(find.text('完成网页检索'), findsNothing);
+    await tester.tap(trace);
+    await tester.pumpAndSettle();
+    final step = find.text('完成网页检索');
+    expect(tester.getTopLeft(step).dy, lessThan(tester.getTopLeft(reply).dy));
+    expect(reply.hitTestable(), findsOneWidget);
+  });
   testWidgets(
     'long history opens at latest and reader can return after scrolling',
     (tester) async {
